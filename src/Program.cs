@@ -15,8 +15,18 @@ internal static class Program
     private static void Main(string[] args)
     {
         // hanya satu NumDeck: yang kedua cukup memunculkan jendela yang pertama
-        using var mutex = new Mutex(true, NamaMutex, out bool pertama);
-        if (!pertama && args.Contains("--admin"))
+        Mutex? mutexBuat = null;
+        bool pertama;
+        try
+        {
+            mutexBuat = new Mutex(true, NamaMutex, out pertama);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            pertama = false;                               // NumDeck admin sudah berjalan
+        }
+        using var mutex = mutexBuat;
+        if (!pertama && mutex != null && args.Contains("--admin"))
         {
             // dijalankan ulang sebagai administrator: tunggu NumDeck lama selesai menutup
             try { pertama = mutex.WaitOne(15000); }
@@ -24,13 +34,42 @@ internal static class Program
         }
         if (!pertama)
         {
+            MintaTampil();
+            return;
+        }
+
+        bool latar = args.Contains("--latar");
+        if (args.Contains("--tugas"))
+        {
+            // dijalankan Task Scheduler: saat login = diam di tray; dibuka manual = tampilkan jendela
+            latar = true;
             try
             {
-                using var sinyal = EventWaitHandle.OpenExisting(NamaSinyal);
-                sinyal.Set();
+                if (File.Exists(Sistem.FileTampil))
+                {
+                    latar = DateTime.Now - File.GetLastWriteTime(Sistem.FileTampil) > TimeSpan.FromMinutes(1);
+                    File.Delete(Sistem.FileTampil);
+                }
             }
             catch { }
-            return;
+        }
+        else if (!Sistem.SayaAdmin && !args.Contains("--admin"))
+        {
+            // "Selalu admin" menyala: pindah ke NumDeck admin lewat Task Scheduler (tanpa pertanyaan UAC)
+            Setelan? awal = null;
+            try { awal = Setelan.Muat(); } catch { }
+            if (awal?.SelaluAdmin == true)
+            {
+                try
+                {
+                    Directory.CreateDirectory(Setelan.FolderData);
+                    if (latar) File.Delete(Sistem.FileTampil);
+                    else File.WriteAllText(Sistem.FileTampil, "1");
+                }
+                catch { }
+                if (Sistem.JalankanTugasAdmin()) return;
+                // tugasnya hilang: jalan biasa saja
+            }
         }
 
         ApplicationConfiguration.Initialize();
@@ -39,8 +78,23 @@ internal static class Program
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Catat(e.ExceptionObject as Exception);
 
         using var sinyalTampil = new EventWaitHandle(false, EventResetMode.AutoReset, NamaSinyal);
-        using var app = new AplikasiNumDeck(latar: args.Contains("--latar"), sinyalTampil);
+        using var app = new AplikasiNumDeck(latar, sinyalTampil);
         Application.Run(app);
+    }
+
+    /// <summary>Minta NumDeck yang sudah berjalan menampilkan jendelanya (juga kalau NumDeck itu admin).</summary>
+    private static void MintaTampil()
+    {
+        try
+        {
+            using var sinyal = EventWaitHandle.OpenExisting(NamaSinyal);
+            sinyal.Set();
+            return;
+        }
+        catch { }
+        // NumDeck admin: sinyal biasa ditolak Windows, kirim pesan ke jendela penerimanya
+        var h = PenerimaPesan.FindWindowEx(new IntPtr(-3), IntPtr.Zero, null, PenerimaPesan.Judul);
+        if (h != IntPtr.Zero) PenerimaPesan.PostMessage(h, PenerimaPesan.PesanTampil, IntPtr.Zero, IntPtr.Zero);
     }
 
     private static void Catat(Exception? e)
@@ -65,7 +119,8 @@ internal sealed class AplikasiNumDeck : ApplicationContext
     private readonly Osd osd = new();
     private readonly Penanda penanda = new();
     private readonly System.Windows.Forms.Timer jamMenu = new() { Interval = 250 };
-    private readonly Control penyambung = new();     // untuk memindahkan kejadian ke thread tampilan
+    private readonly Control penyambung = new();
+    private PenerimaPesan? penerima;     // untuk memindahkan kejadian ke thread tampilan
     private readonly System.Windows.Forms.Timer jamPembaruan = new() { Interval = 12 * 60 * 60 * 1000 };
     private readonly Dictionary<string, Icon> ikonBaki = new();
     private JendelaUtama? utama;
@@ -81,7 +136,8 @@ internal sealed class AplikasiNumDeck : ApplicationContext
 
         setelan = Setelan.Muat();
         if (setelan.Baru) setelan.Simpan();
-        if (setelan.MulaiBersamaWindows) Sistem.AturMulaiBersamaWindows(true);
+        if (setelan.SelaluAdmin && Sistem.SayaAdmin) Sistem.AturAutoStart(setelan.MulaiBersamaWindows, true);   // perbarui tugas (jalur exe dll.)
+        else if (!setelan.SelaluAdmin && setelan.MulaiBersamaWindows) Sistem.AturMulaiBersamaWindows(true);
 
         pelaksana = new Pelaksana();
         pelaksana.Galat += pesan => Jalankan(() => Balon("Tidak bisa menjalankan fungsi tombol", pesan, ToolTipIcon.Warning));
@@ -128,6 +184,9 @@ internal sealed class AplikasiNumDeck : ApplicationContext
         PerbaruiBaki();
         _ = Sistem.DaftarAplikasi();   // siapkan daftar aplikasi di latar belakang
 
+        // NumDeck kedua (mungkin bukan admin) minta jendela ditampilkan lewat pesan
+        penerima = new PenerimaPesan(() => Jalankan(TampilkanUtama));
+
         // jendela lain minta NumDeck ditampilkan (aplikasi dibuka dua kali)
         var tunggu = new Thread(() =>
         {
@@ -171,6 +230,8 @@ internal sealed class AplikasiNumDeck : ApplicationContext
         jamMenu.Tick += (_, _) =>
         {
             kait.CekMenu();
+            kait.CekTersangkut();
+            CekJendelaAdmin();
             Osd.Ukuran = setelan.UkuranOsd;
             Mixer.BatasDetik = setelan.BatasWaktuMixer;
             Mixer.Langkah = setelan.LangkahMixer;
@@ -255,6 +316,22 @@ internal sealed class AplikasiNumDeck : ApplicationContext
     {
         PerbaruiBaki();
         if (setelan.Osd) osd.Tampil("📁 " + setelan.ProfilAktif, Tema.Kuning);
+    }
+
+    private uint pidAdminTerakhir;
+
+    /// <summary>
+    /// Jendela program administrator (mis. Task Manager) sedang di depan dan NumDeck bukan admin:
+    /// Windows tidak meneruskan tombol ke NumDeck. Beri tahu sekali per program.
+    /// </summary>
+    private void CekJendelaAdmin()
+    {
+        if (Sistem.SayaAdmin || kait.Tidur) return;
+        Win32.GetWindowThreadProcessId(Win32.GetForegroundWindow(), out uint pid);
+        if (pid == 0 || pid == pidAdminTerakhir) return;
+        if (!Sistem.ProsesAdmin(pid)) return;
+        pidAdminTerakhir = pid;
+        osd.Tampil("🛡", "Jendela admin di depan — numpad tidak terbaca. Nyalakan Pengaturan → Selalu jalankan sebagai admin", Tema.Kuning, 4000);
     }
 
     private void KeadaanBerubah()
@@ -417,8 +494,47 @@ internal sealed class AplikasiNumDeck : ApplicationContext
             baki.Dispose();
             osd.Dispose();
             penyambung.Dispose();
+            penerima?.DestroyHandle();
             foreach (var i in ikonBaki.Values) i.Dispose();
         }
         base.Dispose(disposing);
     }
+}
+
+/// <summary>Jendela tak terlihat yang menerima "tampilkan NumDeck" dari NumDeck kedua, juga dari yang bukan admin.</summary>
+internal sealed class PenerimaPesan : NativeWindow
+{
+    public const string Judul = "NumDeck-penerima-SuS";
+    public static readonly uint PesanTampil = RegisterWindowMessage("NumDeck-SuS-tampilkan");
+    private readonly Action tampil;
+
+    public PenerimaPesan(Action tampil)
+    {
+        this.tampil = tampil;
+        CreateHandle(new CreateParams { Caption = Judul, Parent = new IntPtr(-3) });   // HWND_MESSAGE
+        // izinkan pesan ini datang dari program yang bukan admin
+        ChangeWindowMessageFilterEx(Handle, PesanTampil, 1, IntPtr.Zero);
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if ((uint)m.Msg == PesanTampil)
+        {
+            tampil();
+            return;
+        }
+        base.WndProc(ref m);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern uint RegisterWindowMessage(string nama);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool ChangeWindowMessageFilterEx(IntPtr h, uint pesan, uint aksi, IntPtr info);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    public static extern IntPtr FindWindowEx(IntPtr induk, IntPtr setelah, string? kelas, string judul);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    public static extern bool PostMessage(IntPtr h, uint pesan, IntPtr w, IntPtr l);
 }

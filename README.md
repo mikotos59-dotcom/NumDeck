@@ -36,6 +36,7 @@ Jadi satu numpad bisa berisi ± **80 fungsi**. Enter, +, −, dan tombol lain di
 - ⌨ **Shortcut** (mis. Win + Shift + S) dengan perekam kombinasi
 - 🎵 **Media**: putar/jeda, lagu berikutnya/sebelumnya, volume, mute — tanpa perlu Fn
 - 🎚 **Volume per aplikasi**: pilih Edge / Steam / game / Ruang Putar dengan tombol "Ganti aplikasi", lalu naik/turun/bisu khusus aplikasi itu; kembali otomatis ke Semua suara
+- 🛡 **Selalu jalankan sebagai administrator** (opsional, Pengaturan): numpad tetap jalan di atas Task Manager / game admin; izin Windows hanya diminta sekali, lalu menyala bersama Windows lewat Task Scheduler tanpa pertanyaan
 - ✏ **Ketik teks**, 🔒 **Kunci PC**
 - 🔍 **Kenali keyboard & cek tombol rusak** saat pertama dipakai
 - 🎮 Daftar **program "jangan disentuh"** — NumDeck diam otomatis saat game tertentu aktif

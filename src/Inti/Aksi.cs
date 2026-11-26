@@ -446,6 +446,12 @@ public sealed class Pelaksana : IDisposable
     {
         if (string.IsNullOrWhiteSpace(target)) throw new InvalidOperationException("Tujuan belum diisi");
         var t = Environment.ExpandEnvironmentVariables(target.Trim().Trim('"'));
+        if (Sistem.SayaAdmin && !Sistem.PerluAdmin(t) && (Path.IsPathRooted(t) || t.Contains("://")))
+        {
+            // NumDeck admin: buka lewat Explorer supaya aplikasinya jalan sebagai pengguna biasa (bukan ikut admin)
+            using var lewat = Process.Start(new ProcessStartInfo("explorer.exe", "\"" + t + "\"") { UseShellExecute = false });
+            return;
+        }
         var psi = new ProcessStartInfo(t) { UseShellExecute = true };
         try
         {

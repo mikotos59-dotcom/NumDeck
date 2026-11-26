@@ -355,20 +355,31 @@ internal sealed class PanelAtur : Panel
         pindai.Margin = new Padding(10, 0, 0, 0);
         judul.Controls.Add(pindai);
         k.Controls.Add(judul);
+        // ketik untuk menyaring: hanya aplikasi yang namanya cocok yang tersisa di daftar (satu daftar saja)
         var cmb = new ComboBox
         {
-            Width = 440, DropDownStyle = ComboBoxStyle.DropDown, AutoCompleteMode = AutoCompleteMode.SuggestAppend,
-            AutoCompleteSource = AutoCompleteSource.ListItems, BackColor = Tema.Kartu, ForeColor = Tema.Teks, FlatStyle = FlatStyle.Flat,
+            Width = 440, DropDownStyle = ComboBoxStyle.DropDown, BackColor = Tema.Kartu, ForeColor = Tema.Teks, FlatStyle = FlatStyle.Flat,
             Margin = new Padding(0, 4, 0, 6), DisplayMember = "Nama", MaxDropDownItems = 16,
         };
+        var semua = new List<Sistem.AplikasiTerpasang>();
+        bool menyaring = false;
+
+        void TampilkanDaftar(IEnumerable<Sistem.AplikasiTerpasang> isi)
+        {
+            cmb.BeginUpdate();
+            cmb.Items.Clear();
+            foreach (var a in isi) cmb.Items.Add(a);
+            cmb.EndUpdate();
+        }
+
         void Isi(bool ulang)
         {
             var tugas = Sistem.DaftarAplikasi(ulang);
             if (tugas.IsCompletedSuccessfully)
             {
                 // sudah pernah dipindai: langsung tampil
-                cmb.Items.Clear();
-                foreach (var a in tugas.Result) cmb.Items.Add(a);
+                semua = tugas.Result;
+                TampilkanDaftar(semua);
                 return;
             }
             cmb.Items.Clear();
@@ -381,23 +392,81 @@ internal sealed class PanelAtur : Panel
                 {
                     pindai.Enabled = true;
                     cmb.Items.Clear();
-                    if (t.IsFaulted) cmb.Items.Add("Gagal membaca daftar — klik 🔄 Pindai ulang atau pakai Pilih file");
-                    else foreach (var a in t.Result) cmb.Items.Add(a);
+                    if (t.IsFaulted)
+                    {
+                        cmb.Items.Add("Gagal membaca daftar — klik 🔄 Pindai ulang atau pakai Pilih file");
+                        return;
+                    }
+                    semua = t.Result;
+                    TampilkanDaftar(semua);
                 });
             });
         }
         pindai.Click += (_, _) => Isi(true);
         Isi(false);
+
+        void Pakai(Sistem.AplikasiTerpasang a)
+        {
+            draf.Nilai = a.Jalur;
+            UsulNama(a.Nama);
+            GambarIkon.Lupakan("app:" + a.Jalur);
+            PerbaruiIkon();
+            PerbaruiDipilih(k);
+            BeginInvoke(() => ModeAdmin.SarankanUntuk(a.Jalur, setelan, FindForm()));
+        }
+
+        cmb.TextUpdate += (_, _) =>
+        {
+            if (menyaring || semua.Count == 0) return;
+            menyaring = true;
+            try
+            {
+                var teks = cmb.Text;
+                var cocok = teks.Length == 0 ? semua : semua.Where(x => x.Nama.Contains(teks, StringComparison.OrdinalIgnoreCase)).ToList();
+                TampilkanDaftar(cocok);
+                if (cocok.Count > 0 && !cmb.DroppedDown)
+                {
+                    cmb.DroppedDown = true;
+                    Cursor.Current = Cursors.Default;   // kursor mouse kadang hilang saat daftar dibuka dari kode
+                }
+                else if (cocok.Count == 0 && cmb.DroppedDown)
+                {
+                    cmb.DroppedDown = false;
+                }
+                // kembalikan tulisan yang sedang diketik (daftar yang dibuka bisa menggantinya)
+                cmb.Text = teks;
+                cmb.SelectionStart = teks.Length;
+                cmb.SelectionLength = 0;
+            }
+            finally
+            {
+                menyaring = false;
+            }
+        };
+        cmb.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode != Keys.Enter) return;
+            e.SuppressKeyPress = true;
+            e.Handled = true;
+            // Enter: pakai yang disorot, kalau tidak ada pakai hasil saringan pertama
+            var pilih = cmb.SelectedItem as Sistem.AplikasiTerpasang
+                        ?? semua.FirstOrDefault(x => string.Equals(x.Nama, cmb.Text.Trim(), StringComparison.OrdinalIgnoreCase))
+                        ?? cmb.Items.OfType<Sistem.AplikasiTerpasang>().FirstOrDefault();
+            cmb.DroppedDown = false;
+            if (pilih == null) return;
+            menyaring = true;
+            cmb.Text = pilih.Nama;
+            menyaring = false;
+            Pakai(pilih);
+        };
         cmb.SelectionChangeCommitted += (_, _) =>
         {
-            if (cmb.SelectedItem is Sistem.AplikasiTerpasang a)
-            {
-                draf.Nilai = a.Jalur;
-                UsulNama(a.Nama);
-                GambarIkon.Lupakan("app:" + a.Jalur);
-                PerbaruiIkon();
-                PerbaruiDipilih(k);
-            }
+            if (cmb.SelectedItem is Sistem.AplikasiTerpasang a) Pakai(a);
+        };
+        cmb.DropDownClosed += (_, _) =>
+        {
+            // daftar ditutup tanpa memilih: kembalikan daftar lengkap untuk pencarian berikutnya
+            if (cmb.SelectedItem == null && cmb.Text.Length == 0) TampilkanDaftar(semua);
         };
         k.Controls.Add(cmb);
         var file = Tema.TombolBaru("📄 Pilih file / .exe…");
@@ -415,6 +484,7 @@ internal sealed class PanelAtur : Panel
                 GambarIkon.Lupakan("app:" + dlg.FileName);
                 PerbaruiIkon();
                 PerbaruiDipilih(k);
+                ModeAdmin.SarankanUntuk(dlg.FileName, setelan, FindForm());
             }
         };
         k.Controls.Add(file);

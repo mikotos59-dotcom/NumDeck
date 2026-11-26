@@ -43,7 +43,40 @@ public sealed class Kait : IDisposable
     /// <summary>Tombol numpad yang sedang ditahan & apa yang dikerjakan saat ditekan.</summary>
     private readonly Dictionary<string, Tekanan> ditekan = new();
 
-    private sealed record Tekanan(Aksi? Aksi, int VkPengganti);
+    private sealed record Tekanan(Aksi? Aksi, int VkPengganti)
+    {
+        /// <summary>Jendela di depan saat tombol ditekan (untuk mendeteksi tombol "tersangkut").</summary>
+        public IntPtr Depan { get; init; } = Win32.GetForegroundWindow();
+    }
+
+    private readonly object kunciKeadaan = new();
+
+    /// <summary>
+    /// Dipanggil berkala. Kalau tombol membuka jendela admin (mis. Task Manager), Windows tidak mengirim
+    /// sinyal "dilepas" ke NumDeck, sehingga tombolnya terlihat ditahan terus. Tombol yang sudah tidak
+    /// mengirim ulang-otomatis lebih dari 1,2 detik DAN jendela depannya sudah berganti dianggap dilepas.
+    /// </summary>
+    public void CekTersangkut()
+    {
+        lock (kunciKeadaan)
+        {
+            if (ditekan.Count == 0) return;
+            long kini = Environment.TickCount64;
+            var depan = Win32.GetForegroundWindow();
+            foreach (var id in ditekan.Keys.ToList())
+            {
+                var t = ditekan[id];
+                long akhir = terakhir.TryGetValue(id, out var w) ? w : 0;
+                if (kini - akhir < BATAS_ULANG || t.Depan == depan) continue;
+                ditekan.Remove(id);
+                terakhir.Remove(id);
+                if (t.VkPengganti != 0) pelaksana.Mentah(t.VkPengganti, false);
+                else if (t.Aksi != null) pelaksana.Lepas(t.Aksi);
+                var idTombol = id;
+                Kabar(() => TombolFisik?.Invoke(idTombol, false));
+            }
+        }
+    }
 
     /// <summary>NumDeck sedang tidur (numpad jadi angka biasa).</summary>
     public bool Tidur { get; private set; }
@@ -215,7 +248,9 @@ public sealed class Kait : IDisposable
                 return Win32.CallNextHookEx(kait, nCode, wParam, lParam);
             }
 
-            if (Olah((int)k.vkCode, k.scanCode, ext, turun)) return 1;
+            bool blok;
+            lock (kunciKeadaan) blok = Olah((int)k.vkCode, k.scanCode, ext, turun);
+            if (blok) return 1;
         }
         catch
         {

@@ -72,6 +72,8 @@ public sealed class Setelan
     /// <summary>Isi tulisan saat tombol ditekan: "lengkap" (ikon + nama) atau "ikon" (ikon saja).</summary>
     public string GayaOsd { get; set; } = "lengkap";
     public bool MulaiBersamaWindows { get; set; } = true;
+    /// <summary>Selalu jalankan NumDeck sebagai administrator (lewat Task Scheduler, tanpa pertanyaan UAC).</summary>
+    public bool SelaluAdmin { get; set; }
     /// <summary>Nama program (mis. "valorant.exe"): saat aktif di depan, NumDeck tidur.</summary>
     public List<string> Kecualikan { get; set; } = new();
     public long PembaruanDilewati { get; set; }

@@ -36,7 +36,7 @@ internal sealed class JendelaPengaturan : Form
         mulai.CheckedChanged += (_, _) =>
         {
             setelan.Ubah(s => s.MulaiBersamaWindows = mulai.Checked);
-            Sistem.AturMulaiBersamaWindows(mulai.Checked);
+            Sistem.AturAutoStart(mulai.Checked, setelan.SelaluAdmin);
         };
         k.Controls.Add(mulai);
         var osd = Centang("Tampilkan tulisan kecil di pojok layar saat mode berganti", setelan.Osd);
@@ -190,11 +190,31 @@ internal sealed class JendelaPengaturan : Form
         k.Controls.Add(kenali);
         if (setelan.Rusak.Count > 0)
             k.Controls.Add(Ket("Tidak terdeteksi saat terakhir dicek: " + string.Join(", ", setelan.Rusak.Select(id => Tombol.Info(id)?.Label.Replace("\n", " ") ?? id))));
-        var admin = Tema.TombolBaru("🛡 Jalankan ulang sebagai administrator");
-        admin.Margin = new Padding(0, 6, 0, 0);
-        admin.Click += (_, _) => JalankanSebagaiAdmin();
+        // ---------------- administrator
+        k.Controls.Add(Judul("🛡 Hak administrator"));
+        k.Controls.Add(Ket("Program yang berjalan sebagai administrator — Task Manager, Registry Editor, sebagian game & launcher — " +
+                           "dilindungi Windows: selama jendelanya di depan, numpad tidak terbaca NumDeck biasa, dan tombol " +
+                           "tidak bisa menciutkan / menutupnya."));
+        var admin = Centang("Selalu jalankan NumDeck sebagai administrator", setelan.SelaluAdmin);
         k.Controls.Add(admin);
-        k.Controls.Add(Ket("Perlu hanya kalau numpad tidak berfungsi di game / aplikasi yang dijalankan sebagai administrator."));
+        k.Controls.Add(Ket("NYALA: numpad tetap jalan di atas program admin, dan tombol Task Manager bisa muncul / ciut / tutup. " +
+                           "Izin Windows (Yes/No) hanya diminta SEKALI saat menyalakan; setelah itu NumDeck menyala bersama Windows " +
+                           "sudah sebagai admin tanpa pertanyaan. Aplikasi yang dibuka tombol tetap berjalan sebagai pengguna biasa.\n" +
+                           "MATI (bawaan): NumDeck berjalan biasa. Cukup untuk hampir semua kebutuhan."));
+        var statusAdmin = Ket(Sistem.SayaAdmin ? "Status: NumDeck sekarang berjalan sebagai administrator ✔" : "Status: NumDeck sekarang berjalan sebagai pengguna biasa");
+        k.Controls.Add(statusAdmin);
+        bool gantiAdmin = false;
+        admin.CheckedChanged += (_, _) =>
+        {
+            if (gantiAdmin) return;
+            bool berhasil = admin.Checked ? ModeAdmin.Nyalakan(setelan, this) : ModeAdmin.Matikan(setelan, this);
+            if (!berhasil)
+            {
+                gantiAdmin = true;
+                admin.Checked = !admin.Checked;                 // dibatalkan / ditolak
+                gantiAdmin = false;
+            }
+        };
 
         // ---------------- cadangan
         k.Controls.Add(Judul("Cadangan semua profil"));
@@ -303,20 +323,78 @@ internal sealed class JendelaPengaturan : Form
         try { Process.Start(new ProcessStartInfo(alamat) { UseShellExecute = true }); }
         catch { }
     }
+}
 
-    private void JalankanSebagaiAdmin()
+/// <summary>Menyalakan / mematikan "Selalu jalankan sebagai administrator".</summary>
+internal static class ModeAdmin
+{
+    /// <summary>true = berhasil (atau sedang dijalankan ulang sebagai admin).</summary>
+    public static bool Nyalakan(Setelan setelan, IWin32Window? induk)
     {
+        if (Sistem.SayaAdmin)
+        {
+            if (!Sistem.PasangTugasAdmin(setelan.MulaiBersamaWindows))
+            {
+                MessageBox.Show(induk, "Gagal mendaftarkan NumDeck di Task Scheduler Windows.", "NumDeck", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
+            setelan.Ubah(s => s.SelaluAdmin = true);
+            Sistem.AturAutoStart(setelan.MulaiBersamaWindows, true);
+            MessageBox.Show(induk, "Selesai! NumDeck sekarang selalu berjalan sebagai administrator.\n\n" +
+                                   "Mulai sekarang Windows tidak akan bertanya Yes/No lagi.", "NumDeck", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return true;
+        }
+        var jawab = MessageBox.Show(induk,
+            "NumDeck akan dijalankan ulang sebagai administrator.\n\nWindows akan bertanya \"Izinkan aplikasi ini membuat perubahan?\" — " +
+            "pilih Yes. Ini hanya SEKALI; setelah itu NumDeck menyala sebagai admin tanpa pertanyaan.\n\nLanjutkan?",
+            "NumDeck", MessageBoxButtons.OKCancel, MessageBoxIcon.Information);
+        if (jawab != DialogResult.OK) return false;
+        setelan.Ubah(s => s.SelaluAdmin = true);       // NumDeck admin yang baru akan mendaftarkan tugasnya
         try
         {
             var exe = Environment.ProcessPath;
-            if (exe == null) return;
+            if (exe == null) throw new InvalidOperationException();
             Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, Verb = "runas", Arguments = "--admin" });
-            Application.Exit();
         }
         catch
         {
-            // pengguna menolak UAC
+            setelan.Ubah(s => s.SelaluAdmin = false);  // pertanyaan Windows ditolak
+            MessageBox.Show(induk, "Dibatalkan: izin administrator tidak diberikan.", "NumDeck", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return false;
         }
+        Application.Exit();
+        return true;
+    }
+
+    public static bool Matikan(Setelan setelan, IWin32Window? induk)
+    {
+        // menghapus tugas admin butuh izin admin (NumDeck biasa: Windows bertanya Yes/No)
+        if (Sistem.HapusTugasAdmin(!Sistem.SayaAdmin) == -1)
+        {
+            MessageBox.Show(induk, "Tidak bisa mematikan: izin administrator tidak diberikan.", "NumDeck", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return false;
+        }
+        setelan.Ubah(s => s.SelaluAdmin = false);
+        Sistem.AturAutoStart(setelan.MulaiBersamaWindows, false);
+        if (Sistem.SayaAdmin)
+            MessageBox.Show(induk, "Dimatikan. NumDeck yang sekarang masih admin sampai ditutup; mulai berikutnya berjalan biasa.",
+                "NumDeck", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        return true;
+    }
+
+    /// <summary>Tombol ini membuka program admin (Task Manager dll.) padahal NumDeck bukan admin: beri tahu & tawarkan.</summary>
+    public static void SarankanUntuk(string target, Setelan setelan, IWin32Window? induk)
+    {
+        if (!Sistem.PerluAdmin(target) || Sistem.SayaAdmin || setelan.SelaluAdmin) return;
+        var nama = Path.GetFileNameWithoutExtension(target.Trim().Trim('"'));
+        var jawab = MessageBox.Show(induk,
+            $"{nama} selalu berjalan sebagai administrator.\n\n" +
+            "Tombol ini tetap bisa MEMBUKA dan memunculkannya, tapi selama jendelanya di depan Windows tidak meneruskan numpad ke NumDeck — " +
+            "jadi tombol tidak bisa menciutkan / menutupnya, dan tombol lain tidak berfungsi sampai Anda pindah jendela.\n\n" +
+            "Supaya normal, nyalakan \"Selalu jalankan NumDeck sebagai administrator\" (Pengaturan → Hak administrator).\n\n" +
+            "Nyalakan sekarang? (Simpan tombol ini dulu kalau belum.)",
+            "NumDeck — perlu hak administrator", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+        if (jawab == DialogResult.Yes) Nyalakan(setelan, induk);
     }
 }
 
