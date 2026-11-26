@@ -11,7 +11,9 @@ internal sealed class JendelaUtama : Form
     private readonly Kait kait;
     private readonly PapanNumpad papan;
     private readonly PanelAtur atur;
-    private readonly RadioButton[] tabMode = new RadioButton[3];
+    private readonly Dictionary<Lapis, RadioButton> tabMode = new();
+    private readonly FlowLayoutPanel flowTab;
+    private readonly Button btnGantiNama;
     private readonly Label lblStatus;
     private readonly Button btnProfil;
     private Lapis lapis = Lapis.Mode1;
@@ -37,34 +39,17 @@ internal sealed class JendelaUtama : Form
         KeyPreview = true;
 
         // ---------------- bar atas: tab mode (kiri), profil + tombol (kanan), status (baris kedua)
-        var atas = new TableLayoutPanel { Dock = DockStyle.Top, Height = 84, ColumnCount = 2, RowCount = 2, BackColor = Tema.Latar, Padding = new Padding(14, 12, 14, 4) };
+        var atas = new TableLayoutPanel { Dock = DockStyle.Top, Height = 88, AutoSize = true, ColumnCount = 2, RowCount = 2, BackColor = Tema.Latar, Padding = new Padding(14, 12, 14, 4) };
         atas.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         atas.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         atas.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         atas.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        var flowTab = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
-        for (int i = 0; i < 3; i++)
-        {
-            var l = (Lapis)i;
-            var rb = new RadioButton { Appearance = Appearance.Button, AutoSize = true, Tag = l, Margin = new Padding(0, 0, 6, 0), Padding = new Padding(10, 4, 10, 4), TextAlign = ContentAlignment.MiddleCenter };
-            Tema.Datar(rb);
-            rb.FlatAppearance.CheckedBackColor = Tema.Aksen;
-            rb.CheckedChanged += (_, _) =>
-            {
-                if (rb.Checked) PilihLapis((Lapis)rb.Tag!);
-            };
-            rb.MouseUp += (_, e) =>
-            {
-                if (e.Button == MouseButtons.Right) GantiNamaMode((Lapis)rb.Tag!);
-            };
-            tabMode[i] = rb;
-            flowTab.Controls.Add(rb);
-        }
-        var ganti = Tema.TombolBaru("✎");
-        ganti.Margin = new Padding(0, 0, 6, 0);
-        new ToolTip().SetToolTip(ganti, "Ganti nama mode ini (atau klik kanan tab mode)");
-        ganti.Click += (_, _) => GantiNamaMode(lapis);
-        flowTab.Controls.Add(ganti);
+        flowTab = new FlowLayoutPanel { AutoSize = true, WrapContents = true, MaximumSize = new Size(760, 0), Margin = new Padding(0) };
+        btnGantiNama = Tema.TombolBaru("✎");
+        btnGantiNama.Margin = new Padding(0, 0, 6, 4);
+        new ToolTip().SetToolTip(btnGantiNama, "Ganti nama mode / menu ini (atau klik kanan tab-nya)");
+        btnGantiNama.Click += (_, _) => GantiNamaMode(lapis);
+        BangunTab();
         atas.Controls.Add(flowTab, 0, 0);
 
         var flowKanan = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
@@ -109,17 +94,7 @@ internal sealed class JendelaUtama : Form
         aksiMode.Controls.Add(reset);
         kiri.Controls.Add(aksiMode, 0, 0);
         papan = new PapanNumpad { Dock = DockStyle.Fill };
-        papan.TombolDiklik += id =>
-        {
-            if (id == Tombol.NumLock)
-            {
-                atur.Kosong();
-                papan.Terpilih = null;
-                Status("NumLock dipakai untuk mengganti mode — tidak bisa diberi fungsi lain.");
-                return;
-            }
-            Pilih(id);
-        };
+        papan.TombolDiklik += KlikTombol;
         kiri.Controls.Add(papan, 0, 1);
         var legenda = Tema.Tulisan(
             "Ketuk NumLock = ganti mode   ·   Tahan NumLock + tombol = lapis Tahan\n" +
@@ -149,8 +124,7 @@ internal sealed class JendelaUtama : Form
         kait.TombolFisik += TombolFisik;
         kait.KeadaanBerubah += KeadaanBerubah;
 
-        PerbaruiNamaTab();
-        tabMode[(int)kait.ModeKini].Checked = true;
+        PilihTab(kait.ModeKini);
         PerbaruiStatus();
     }
 
@@ -199,7 +173,13 @@ internal sealed class JendelaUtama : Form
             if (turun && Visible && ContainsFocus && id != Tombol.NumLock && kait.HanyaPilih && atur.IdTombol != id)
             {
                 // tombol asli ditekan saat jendela aktif: langsung pilih tombol itu (di lapis Tahan kalau NumLock ditahan)
-                if (kait.NumLockDitahan && lapis != Lapis.Tahan) tabMode[(int)Lapis.Tahan].Checked = true;
+                if (kait.NumLockDitahan && lapis != Lapis.Tahan) PilihTab(Lapis.Tahan);
+                else if (!kait.NumLockDitahan && lapis != kait.ModeKini && lapis != Lapis.Tahan) PilihTab(kait.ModeKini);
+                if (setelan.MenuDariTombol(lapis, id) != null)
+                {
+                    KlikTombol(id);
+                    return;
+                }
                 Pilih(id);
                 Status($"Tombol {Tombol.Info(id)?.Label} dipilih (fungsinya tidak dijalankan karena jendela NumDeck sedang aktif — klik jendela lain untuk mencoba).");
             }
@@ -212,7 +192,7 @@ internal sealed class JendelaUtama : Form
         BeginInvoke(() =>
         {
             // tab mengikuti lampu NumLock (kecuali sedang mengatur lapis Tahan)
-            if (lapis != Lapis.Tahan) tabMode[(int)kait.ModeKini].Checked = true;
+            if (lapis != Lapis.Tahan) PilihTab(kait.ModeKini);
             PerbaruiStatus();
         });
     }
@@ -227,17 +207,82 @@ internal sealed class JendelaUtama : Form
         PerbaruiStatus();
     }
 
+    /// <summary>Tombol di gambar diklik (atau tombol asli ditekan saat jendela aktif).</summary>
+    private void KlikTombol(string id)
+    {
+            if (id == Tombol.NumLock)
+            {
+                atur.Kosong();
+                papan.Terpilih = null;
+                Status("NumLock dipakai untuk mengganti mode — tidak bisa diberi fungsi lain.");
+                return;
+            }
+            if (setelan.MenuDariTombol(lapis, id) is { } tujuan)
+            {
+                // tombol pindah menu: buka tab menu tujuannya (atau kembali ke Mode 2)
+                PilihTab(tujuan == lapis ? Lapis.Mode2 : tujuan);
+                Status($"Tombol {Tombol.Info(id)?.Label} dipakai untuk pindah ke {setelan.NamaLapis(tujuan)} (atur jumlah menu di ⚙ Pengaturan).");
+                return;
+            }
+            Pilih(id);
+        }
+
     private void Pilih(string id)
     {
         papan.Terpilih = id;
         atur.Muat(lapis, id);
     }
 
+    /// <summary>Tab: Mode 1, Mode 2, Menu 3–5 (sesuai pengaturan), Tahan NumLock.</summary>
+    private void BangunTab()
+    {
+        flowTab.SuspendLayout();
+        foreach (var rb in tabMode.Values) rb.Dispose();
+        tabMode.Clear();
+        flowTab.Controls.Clear();
+        var urutan = new List<Lapis> { Lapis.Mode1, Lapis.Mode2 };
+        urutan.AddRange(setelan.MenuTambahan);
+        urutan.Add(Lapis.Tahan);
+        foreach (var l in urutan)
+        {
+            var rb = new RadioButton { Appearance = Appearance.Button, AutoSize = true, Tag = l, Margin = new Padding(0, 0, 6, 4), Padding = new Padding(8, 4, 8, 4), TextAlign = ContentAlignment.MiddleCenter };
+            Tema.Datar(rb);
+            rb.FlatAppearance.CheckedBackColor = Tombol.AdalahMenuTambahan(l) ? Tema.Ungu : Tema.Aksen;
+            rb.CheckedChanged += (_, _) =>
+            {
+                if (rb.Checked) PilihLapis((Lapis)rb.Tag!);
+            };
+            rb.MouseUp += (_, e) =>
+            {
+                if (e.Button == MouseButtons.Right) GantiNamaMode((Lapis)rb.Tag!);
+            };
+            tabMode[l] = rb;
+            flowTab.Controls.Add(rb);
+        }
+        flowTab.Controls.Add(btnGantiNama);
+        flowTab.ResumeLayout();
+        PerbaruiNamaTab();
+    }
+
+    private void PilihTab(Lapis l)
+    {
+        if (tabMode.TryGetValue(l, out var rb)) rb.Checked = true;
+        else if (tabMode.TryGetValue(Lapis.Mode2, out var m2) && Tombol.AdalahMenuTambahan(l)) m2.Checked = true;
+    }
+
     private void PerbaruiNamaTab()
     {
-        string[] lampu = { "💡 mati", "💡 nyala", "⇩ tahan" };
-        for (int i = 0; i < 3; i++)
-            tabMode[i].Text = $"{setelan.NamaLapis((Lapis)i)}  ({lampu[i]})";
+        foreach (var (l, rb) in tabMode)
+        {
+            string ket = l switch
+            {
+                Lapis.Mode1 => "💡 mati",
+                Lapis.Mode2 => "💡 nyala",
+                Lapis.Tahan => "⇩ tahan",
+                _ => "💡 + " + (Tombol.TombolMenu.FirstOrDefault(t => t.Menu == l).Id switch { "Bagi" => "/", "Kali" => "*", _ => "−" }),
+            };
+            rb.Text = $"{setelan.NamaLapis(l)}  ({ket})";
+        }
     }
 
     private void PerbaruiStatus()
@@ -252,6 +297,7 @@ internal sealed class JendelaUtama : Form
             return;
         }
         lblStatus.ForeColor = Tema.TeksRedup;
+        papan.TeksMode = setelan.NamaLapis(kait.ModeKini);
         lblStatus.Text = $"Profil: {setelan.ProfilAktif}   ·   Aktif: {setelan.NamaLapis(kait.ModeKini)}" +
                          (lapis == Lapis.Tahan ? "   ·   mengatur lapis Tahan NumLock" : "") +
                          "   ·   ⓘ Selama jendela ini aktif, numpad hanya MEMILIH tombol. Klik desktop / jendela lain untuk memakai fungsinya.";
@@ -272,15 +318,7 @@ internal sealed class JendelaUtama : Form
         if (string.IsNullOrWhiteSpace(nama)) return;
         nama = nama.Trim();
         if (nama.Length > 20) nama = nama[..20];
-        setelan.Ubah(s =>
-        {
-            switch (l)
-            {
-                case Lapis.Mode1: s.NamaMode1 = nama; break;
-                case Lapis.Mode2: s.NamaMode2 = nama; break;
-                default: s.NamaTahan = nama; break;
-            }
-        });
+        setelan.AturNamaLapis(l, nama);
         PerbaruiNamaTab();
         PerbaruiStatus();
     }
@@ -299,7 +337,7 @@ internal sealed class JendelaUtama : Form
     {
         var nama = setelan.NamaLapis(lapis);
         var r = MessageBox.Show(this,
-            $"Isi tombol di \"{nama}\" dengan tombol hantu (F13–F24)?\n\n" +
+            $"Isi tombol di \"{nama}\" dengan tombol hantu (F13–F24, tiap mode/menu memakai kombinasi berbeda)?\n\n" +
             "Semua tombol mendapat tombol tambahan yang berbeda — tinggal dipasang di pengaturan shortcut Discord / OBS / game " +
             "(klik kolom shortcut-nya, lalu tekan tombol numpadnya).\n\n" +
             "YES = timpa semua tombol di mode ini\nNO = isi tombol yang masih kosong saja\nCANCEL = batal",
@@ -397,7 +435,10 @@ internal sealed class JendelaUtama : Form
 
     public void Segarkan()
     {
-        PerbaruiNamaTab();
+        var lama = lapis;
+        BangunTab();
+        if (tabMode.ContainsKey(lama)) PilihTab(lama);
+        else PilihTab(Lapis.Mode2);
         papan.Tampilkan(setelan, lapis);
         if (atur.IdTombol is { } id) atur.Muat(lapis, id);
         PerbaruiStatus();

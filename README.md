@@ -19,14 +19,19 @@ buka folder, buka aplikasi, buka website, kontrol musik, shortcut, ketik teks, a
 | Tahan **NumLock** + tombol numpad | Lapis **Tahan NumLock** (lampu tidak berubah), seperti Alt + tombol |
 | Tahan **NumLock** 2 detik | NumDeck **tidur** — numpad kembali jadi angka biasa (tahan lagi untuk bangun) |
 
-Jadi satu numpad bisa berisi ± **48 fungsi**. Enter, +, −, dan tombol lain di keyboard utama **tidak pernah disentuh**.
+Di **Mode 2**, tombol `/` `*` `−` bisa dipakai untuk pindah ke **Menu 3, 4, 5** (seperti halaman di Stream Deck),
+lengkap dengan penanda di pojok layar dan pilihan kembali otomatis ke Mode 2 setelah beberapa detik.
+
+Jadi satu numpad bisa berisi ± **80 fungsi**. Enter, +, −, dan tombol lain di keyboard utama **tidak pernah disentuh**.
 
 ## Fitur
 
 - 🖱 **Atur dengan klik** — gambar numpad di kiri, klik tombolnya (atau tekan tombol aslinya), pengaturan muncul di kanan
 - 🖼 **Ikon** di tiap tombol: otomatis (📷 folder Screenshot, ⬇ Unduhan, ikon asli aplikasi…) atau pilih sendiri / pakai foto
+- 📂 **Menu tambahan** (Menu 3–5) lewat tombol / * − di Mode 2 — jumlahnya bisa diatur atau dimatikan
+- 🗂 **Profil**: simpan banyak susunan tombol (Game, Kerja, Streaming…), simpan/muat dari file
 - 📁 **Buka folder** cepat: Tangkapan Layar, Unduhan, Dokumen, Desktop, Gambar, Video, Musik, atau folder mana saja
-- 🚀 **Buka aplikasi / file / website**
+- 🚀 **Buka aplikasi / file / website** — aplikasi & folder yang sudah terbuka langsung dibawa ke depan, tekan lagi untuk menciutkan (seperti ikon taskbar)
 - 👻 **Tombol tambahan** F13–F24 ("tombol hantu") — aman untuk shortcut Discord, OBS, game
 - ⌨ **Shortcut** (mis. Win + Shift + S) dengan perekam kombinasi
 - 🎵 **Media**: putar/jeda, lagu berikutnya/sebelumnya, volume, mute — tanpa perlu Fn

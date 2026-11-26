@@ -118,6 +118,8 @@ internal sealed class PapanNumpad : Control
     /// <summary>Gaya Kenali: tombol yang sedang diminta ditekan.</summary>
     public string? Diminta { get; set; }
     public bool LampuNumLock { get; set; }
+    /// <summary>Nama mode/menu yang aktif (ditampilkan di tombol NumLock).</summary>
+    public string TeksMode { get; set; } = "";
     public bool Tidur { get; set; }
 
     public event Action<string>? TombolDiklik;
@@ -200,6 +202,8 @@ internal sealed class PapanNumpad : Control
         if (id == Tombol.NumLock)
             return "NumLock — ketuk: ganti Mode 1 ⇄ Mode 2 · tahan + tombol: lapis Tahan · tahan 2 detik: NumDeck tidur/bangun";
         if (Mode != Gaya.Atur || setelan == null) return Tombol.Info(id)?.Label ?? id;
+        if (setelan.MenuDariTombol(lapis, id) is { } menu)
+            return menu == lapis ? "Kembali ke Mode 2" : $"Pindah ke {setelan.NamaLapis(menu)} (tekan lagi untuk kembali ke Mode 2)";
         var a = setelan.Ambil(lapis, id);
         var label = Tombol.Info(id)?.Label.Replace("\n", " ") ?? id;
         return a == null ? $"Tombol {label}: belum diatur — klik untuk mengatur" : $"Tombol {label}: {a.Keterangan()}";
@@ -223,7 +227,8 @@ internal sealed class PapanNumpad : Control
         bool dipilih = terpilih == t.Id;
         bool disorot = sorot == t.Id;
         Aksi? aksi = Mode == Gaya.Atur && !numLock ? setelan?.Ambil(lapis, t.Id) : null;
-        bool kosong = Mode == Gaya.Atur && !numLock && aksi == null;
+        bool tombolMenu = Mode == Gaya.Atur && !numLock && setelan?.MenuDariTombol(lapis, t.Id) != null;
+        bool kosong = Mode == Gaya.Atur && !numLock && aksi == null && !tombolMenu;
 
         Color isi = Tema.Kartu;
         Color garis = Tema.Garis;
@@ -258,11 +263,27 @@ internal sealed class PapanNumpad : Control
             using (var bl = new SolidBrush(Tidur ? Tema.Garis : LampuNumLock ? Tema.Hijau : Color.FromArgb(70, 76, 90))) g.FillEllipse(bl, lampu);
             g.DrawString("Num\nLock", Tema.HurufTebal, terang, r, fmtTengah);
             var bawah = new RectangleF(r.X, r.Bottom - 22, r.Width, 18);
-            g.DrawString(Tidur ? "tidur" : LampuNumLock ? "Mode 2" : "Mode 1", Tema.HurufKecil, redup, bawah, fmtTengah);
+            g.DrawString(Tidur ? "tidur" : TeksMode.Length > 0 ? TeksMode : LampuNumLock ? "Mode 2" : "Mode 1", Tema.HurufKecil, redup, bawah, fmtTengah);
             return;
         }
 
         var label = t.Label;
+        if (Mode == Gaya.Atur && setelan?.MenuDariTombol(lapis, t.Id) is { } tujuan)
+        {
+            // tombol pindah menu (Mode 2 & menu tambahan)
+            using (var jalurMenu = Tema.Bulat(r, 10))
+            using (var bu = new SolidBrush(Color.FromArgb(dipilih ? 90 : 55, Tema.Ungu)))
+            using (var pu = new Pen(Tema.Ungu, dipilih ? 3f : 1.6f))
+            {
+                g.FillPath(bu, jalurMenu);
+                g.DrawPath(pu, jalurMenu);
+            }
+            g.DrawString(label, Tema.HurufKecil, redup, r.X + 7, r.Y + 5);
+            bool kembali = tujuan == lapis;
+            var nama = kembali ? "↩ Kembali" : "↪ " + setelan.NamaLapis(tujuan);
+            g.DrawString(nama, Tema.HurufTebal, terang, new RectangleF(r.X + 4, r.Y + 14, r.Width - 8, r.Height - 18), fmtTengah);
+            return;
+        }
         if (Mode != Gaya.Atur || aksi == null)
         {
             // label tombol besar di tengah

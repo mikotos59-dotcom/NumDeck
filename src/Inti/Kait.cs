@@ -59,8 +59,55 @@ public sealed class Kait : IDisposable
     /// </summary>
     public volatile bool HanyaPilih;
 
-    /// <summary>Lapisan yang aktif sekarang (Mode 1 / Mode 2).</summary>
-    public Lapis ModeKini => numLockNyala ? Lapis.Mode2 : Lapis.Mode1;
+    // menu tambahan (Menu 3–5) yang sedang dibuka dari Mode 2; -1 = tidak ada
+    private volatile int menuAktif = -1;
+    private long waktuMenuTerakhir;
+
+    /// <summary>Menu tambahan yang sedang dibuka (null = di Mode 1 / Mode 2 biasa).</summary>
+    public Lapis? MenuAktif
+    {
+        get { int m = menuAktif; return m < 0 ? null : (Lapis)m; }
+        private set => menuAktif = value is { } l ? (int)l : -1;
+    }
+
+    /// <summary>Lapisan yang aktif sekarang (Mode 1 / Mode 2 / Menu 3–5).</summary>
+    public Lapis ModeKini => MenuAktif ?? (numLockNyala ? Lapis.Mode2 : Lapis.Mode1);
+
+    /// <summary>Sisa detik sebelum kembali otomatis ke Mode 2 (-1 = tidak ada batas waktu / tidak di menu).</summary>
+    public int SisaDetikMenu
+    {
+        get
+        {
+            if (MenuAktif == null || setelan.BatasWaktuMenu <= 0) return -1;
+            long sisa = setelan.BatasWaktuMenu * 1000L - (Environment.TickCount64 - Interlocked.Read(ref waktuMenuTerakhir));
+            return (int)Math.Max(0, (sisa + 999) / 1000);
+        }
+    }
+
+    /// <summary>
+    /// Dipanggil berkala oleh tampilan: kembali ke Mode 2 kalau batas waktu menu habis
+    /// atau menu itu sudah dimatikan di Pengaturan. true = berubah.
+    /// </summary>
+    public bool CekMenu()
+    {
+        var m = MenuAktif;
+        if (m == null) return false;
+        bool habis = setelan.BatasWaktuMenu > 0 &&
+                     Environment.TickCount64 - Interlocked.Read(ref waktuMenuTerakhir) >= setelan.BatasWaktuMenu * 1000L;
+        bool dimatikan = !setelan.MenuTambahan.Contains(m.Value) || !numLockNyala;
+        if (!habis && !dimatikan) return false;
+        MenuAktif = null;
+        KeadaanBerubah?.Invoke();
+        return true;
+    }
+
+    /// <summary>Buka menu tambahan / kembali ke Mode 2 dari aplikasi (tray).</summary>
+    public void KeMenu(Lapis? menu)
+    {
+        MenuAktif = menu;
+        Interlocked.Exchange(ref waktuMenuTerakhir, Environment.TickCount64);
+        KeadaanBerubah?.Invoke();
+    }
 
     /// <summary>
     /// Saat diisi (kenali keyboard, cek tombol, rekam shortcut): SEMUA tombol asli dilaporkan ke sini
@@ -136,6 +183,7 @@ public sealed class Kait : IDisposable
         if (Tidur == tidur) return;
         Tidur = tidur;
         numLockDitahan = false;
+        MenuAktif = null;
         LepasSemua();
         KeadaanBerubah?.Invoke();
     }
@@ -161,6 +209,7 @@ public sealed class Kait : IDisposable
                 if (k.vkCode == Win32.VK_NUMLOCK && turun)
                 {
                     numLockNyala = !numLockNyala;
+                    MenuAktif = null;
                     Kabar(() => KeadaanBerubah?.Invoke());
                 }
                 return Win32.CallNextHookEx(kait, nCode, wParam, lParam);
@@ -228,6 +277,7 @@ public sealed class Kait : IDisposable
         if (lama >= 2000)
         {
             Tidur = !Tidur;
+            MenuAktif = null;
             LepasSemua();
             Kabar(() => KeadaanBerubah?.Invoke());
         }
@@ -293,9 +343,28 @@ public sealed class Kait : IDisposable
             adaTombolLain = true;
             lapis = Lapis.Tahan;
         }
+        else if (numLockNyala)
+        {
+            CekMenu();                                    // batas waktu habis -> kembali ke Mode 2 dulu
+            var menu = MenuAktif;
+            var dasar = menu ?? Lapis.Mode2;
+            var tujuan = setelan.MenuDariTombol(dasar, id);
+            if (tujuan != null)
+            {
+                // / * − = pindah menu; tekan tombol menu yang sedang dibuka = kembali ke Mode 2
+                MenuAktif = menu == tujuan ? null : tujuan;
+                Interlocked.Exchange(ref waktuMenuTerakhir, sekarang);
+                ditekan[id] = new Tekanan(null, 0);
+                Kabar(() => KeadaanBerubah?.Invoke());
+                return true;
+            }
+            if (menu != null) Interlocked.Exchange(ref waktuMenuTerakhir, sekarang);
+            lapis = dasar;
+        }
         else
         {
-            lapis = numLockNyala ? Lapis.Mode2 : Lapis.Mode1;
+            MenuAktif = null;
+            lapis = Lapis.Mode1;
         }
 
         var aksi = setelan.Ambil(lapis, id);

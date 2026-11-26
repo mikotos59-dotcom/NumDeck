@@ -9,9 +9,15 @@ public sealed class IsiProfil
     public Dictionary<string, Aksi> Mode1 { get; set; } = new();
     public Dictionary<string, Aksi> Mode2 { get; set; } = new();
     public Dictionary<string, Aksi> Tahan { get; set; } = new();
+    public Dictionary<string, Aksi> Menu3 { get; set; } = new();
+    public Dictionary<string, Aksi> Menu4 { get; set; } = new();
+    public Dictionary<string, Aksi> Menu5 { get; set; } = new();
     public string NamaMode1 { get; set; } = "Mode 1";
     public string NamaMode2 { get; set; } = "Pintasan";
     public string NamaTahan { get; set; } = "Tahan NumLock";
+    public string NamaMenu3 { get; set; } = "Menu 3";
+    public string NamaMenu4 { get; set; } = "Menu 4";
+    public string NamaMenu5 { get; set; } = "Menu 5";
 }
 
 /// <summary>Semua pengaturan NumDeck, disimpan di %APPDATA%\NumDeck\setelan.json.</summary>
@@ -32,6 +38,19 @@ public sealed class Setelan
     public string NamaMode1 { get; set; } = "Mode 1";
     public string NamaMode2 { get; set; } = "Pintasan";
     public string NamaTahan { get; set; } = "Tahan NumLock";
+    public Dictionary<string, Aksi> Menu3 { get; set; } = new();
+    public Dictionary<string, Aksi> Menu4 { get; set; } = new();
+    public Dictionary<string, Aksi> Menu5 { get; set; } = new();
+    public string NamaMenu3 { get; set; } = "Menu 3";
+    public string NamaMenu4 { get; set; } = "Menu 4";
+    public string NamaMenu5 { get; set; } = "Menu 5";
+
+    /// <summary>Menu tambahan di Mode 2 (0 = mati, 1–3): / → Menu 3, * → Menu 4, − → Menu 5.</summary>
+    public int JumlahMenu { get; set; } = 3;
+    /// <summary>Detik tanpa tekanan sebelum kembali otomatis dari menu tambahan ke Mode 2 (0 = tidak).</summary>
+    public int BatasWaktuMenu { get; set; }
+    /// <summary>Penanda kecil di pojok layar selama berada di menu tambahan.</summary>
+    public bool PenandaMenu { get; set; } = true;
 
     /// <summary>Nama profil yang sedang dipakai (isinya = Mode1/Mode2/Tahan di atas).</summary>
     public string ProfilAktif { get; set; } = "Utama";
@@ -58,6 +77,9 @@ public sealed class Setelan
     {
         Lapis.Mode1 => Mode1,
         Lapis.Mode2 => Mode2,
+        Lapis.Menu3 => Menu3,
+        Lapis.Menu4 => Menu4,
+        Lapis.Menu5 => Menu5,
         _ => Tahan,
     };
 
@@ -65,8 +87,41 @@ public sealed class Setelan
     {
         Lapis.Mode1 => NamaMode1,
         Lapis.Mode2 => NamaMode2,
+        Lapis.Menu3 => NamaMenu3,
+        Lapis.Menu4 => NamaMenu4,
+        Lapis.Menu5 => NamaMenu5,
         _ => NamaTahan,
     };
+
+    public void AturNamaLapis(Lapis l, string nama)
+    {
+        lock (kunci)
+        {
+            switch (l)
+            {
+                case Lapis.Mode1: NamaMode1 = nama; break;
+                case Lapis.Mode2: NamaMode2 = nama; break;
+                case Lapis.Menu3: NamaMenu3 = nama; break;
+                case Lapis.Menu4: NamaMenu4 = nama; break;
+                case Lapis.Menu5: NamaMenu5 = nama; break;
+                default: NamaTahan = nama; break;
+            }
+        }
+        Simpan();
+    }
+
+    /// <summary>Menu tambahan yang aktif (sesuai JumlahMenu).</summary>
+    public IEnumerable<Lapis> MenuTambahan => Tombol.TombolMenu.Take(Math.Clamp(JumlahMenu, 0, 3)).Select(t => t.Menu);
+
+    /// <summary>Tombol ini dipakai sebagai tombol pindah menu di lapis ini? Mengembalikan menu tujuannya.</summary>
+    public Lapis? MenuDariTombol(Lapis l, string id)
+    {
+        if (!Tombol.PakaiTombolMenu(l)) return null;
+        int n = Math.Clamp(JumlahMenu, 0, 3);
+        for (int i = 0; i < n; i++)
+            if (Tombol.TombolMenu[i].Id == id) return Tombol.TombolMenu[i].Menu;
+        return null;
+    }
 
     public Aksi? Ambil(Lapis l, string id)
     {
@@ -158,6 +213,9 @@ public sealed class Setelan
         Mode1 ??= new();
         Mode2 ??= new();
         Tahan ??= new();
+        Menu3 ??= new();
+        Menu4 ??= new();
+        Menu5 ??= new();
         Rusak ??= new();
         Kecualikan ??= new();
         Profil ??= new();
@@ -201,12 +259,21 @@ public sealed class Setelan
             Mode1 = s.Mode1;
             Mode2 = s.Mode2;
             Tahan = s.Tahan;
+            Menu3 = s.Menu3;
+            Menu4 = s.Menu4;
+            Menu5 = s.Menu5;
             NamaMode1 = s.NamaMode1;
             NamaMode2 = s.NamaMode2;
             NamaTahan = s.NamaTahan;
+            NamaMenu3 = s.NamaMenu3;
+            NamaMenu4 = s.NamaMenu4;
+            NamaMenu5 = s.NamaMenu5;
             TombolKosong = s.TombolKosong;
             Osd = s.Osd;
             Kecualikan = s.Kecualikan;
+            JumlahMenu = s.JumlahMenu;
+            BatasWaktuMenu = s.BatasWaktuMenu;
+            PenandaMenu = s.PenandaMenu;
         }
         Simpan();
     }
@@ -223,6 +290,7 @@ public sealed class Setelan
             return Salin(new IsiProfil
             {
                 Mode1 = Mode1, Mode2 = Mode2, Tahan = Tahan, NamaMode1 = NamaMode1, NamaMode2 = NamaMode2, NamaTahan = NamaTahan,
+                Menu3 = Menu3, Menu4 = Menu4, Menu5 = Menu5, NamaMenu3 = NamaMenu3, NamaMenu4 = NamaMenu4, NamaMenu5 = NamaMenu5,
             });
         }
     }
@@ -236,6 +304,12 @@ public sealed class Setelan
         NamaMode1 = c.NamaMode1;
         NamaMode2 = c.NamaMode2;
         NamaTahan = c.NamaTahan;
+        Menu3 = c.Menu3 ?? new();
+        Menu4 = c.Menu4 ?? new();
+        Menu5 = c.Menu5 ?? new();
+        NamaMenu3 = c.NamaMenu3;
+        NamaMenu4 = c.NamaMenu4;
+        NamaMenu5 = c.NamaMenu5;
     }
 
     /// <summary>Semua nama profil, yang aktif lebih dulu.</summary>
@@ -340,6 +414,7 @@ public sealed class Setelan
             var lap = Lapisan(l);
             foreach (var t in Tombol.BisaDiatur)
             {
+                if (MenuDariTombol(l, t.Id) != null) continue;      // tombol pindah menu: tidak diisi
                 if (timpa || !lap.ContainsKey(t.Id))
                 {
                     lap[t.Id] = Aksi.Hantu(l, i);
@@ -361,9 +436,18 @@ public sealed class Setelan
             Mode1 = b.Mode1;
             Mode2 = b.Mode2;
             Tahan = b.Tahan;
+            Menu3 = b.Menu3;
+            Menu4 = b.Menu4;
+            Menu5 = b.Menu5;
             NamaMode1 = b.NamaMode1;
             NamaMode2 = b.NamaMode2;
             NamaTahan = b.NamaTahan;
+            NamaMenu3 = b.NamaMenu3;
+            NamaMenu4 = b.NamaMenu4;
+            NamaMenu5 = b.NamaMenu5;
+            JumlahMenu = b.JumlahMenu;
+            BatasWaktuMenu = b.BatasWaktuMenu;
+            PenandaMenu = b.PenandaMenu;
             TombolKosong = b.TombolKosong;
             Osd = b.Osd;
             Kecualikan = b.Kecualikan;

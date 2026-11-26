@@ -38,11 +38,21 @@ public sealed class Aksi
     public bool Ext { get; set; }
     /// <summary>Tombol pengubah untuk Shortcut (Ctrl 0xA2, Shift 0xA0, Alt 0xA4, Win 0x5B).</summary>
     public List<int> Pengubah { get; set; } = new();
+    /// <summary>
+    /// Folder / aplikasi yang sudah terbuka: "ciutkan" (bawaan, seperti taskbar), "tutup", "depan" (bawa ke depan saja),
+    /// atau "baru" (selalu buka jendela baru).
+    /// </summary>
+    public string Perilaku { get; set; } = "";
 
     public Aksi Salin() => new()
     {
-        Jenis = Jenis, Nama = Nama, Ikon = Ikon, Nilai = Nilai, Vk = Vk, Ext = Ext, Pengubah = new List<int>(Pengubah),
+        Jenis = Jenis, Nama = Nama, Ikon = Ikon, Nilai = Nilai, Vk = Vk, Ext = Ext, Pengubah = new List<int>(Pengubah), Perilaku = Perilaku,
     };
+
+    internal static bool AlamatWebPublik(string s) => AlamatWeb(s);
+
+    private static bool AlamatWeb(string s) =>
+        s.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || s.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
 
     public static Aksi FolderKhusus(string kunci) => new()
     {
@@ -63,26 +73,35 @@ public sealed class Aksi
     };
 
     /// <summary>
-    /// Tombol hantu ke-[urutan] (0..15) untuk sebuah lapis — semuanya beda, jadi bisa dipasang terpisah di Discord/OBS/game:
-    ///  • Mode 1        : F13–F24, lalu Ctrl+F13–F16
-    ///  • Mode 2        : Shift+F13–F24, lalu Ctrl+Shift+F13–F16
-    ///  • Tahan NumLock : Ctrl+Alt+F13–F24, lalu Ctrl+Alt+Shift+F13–F16
-    /// Bisa ditahan (cocok untuk push-to-talk).
+    /// Tombol hantu ke-[urutan] (0..15) untuk sebuah lapis. Semua 6 lapis × 16 tombol berbeda,
+    /// jadi bisa dipasang terpisah di Discord / OBS / game. Bisa ditahan (cocok untuk push-to-talk).
+    ///  12 tombol pertama F13–F24 dengan pengubah khas tiap lapis:
+    ///   Mode 1 = –, Mode 2 = Shift, Tahan = Ctrl+Alt, Menu 3 = Ctrl, Menu 4 = Alt, Menu 5 = Alt+Shift
+    ///  4 sisanya diambil dari Ctrl+Shift+F13–F24 lalu Ctrl+Alt+Shift+F13–F24 (berurutan per lapis).
     /// </summary>
     public static Aksi Hantu(Lapis lapis, int urutan)
     {
-        var mod = lapis switch
+        const int C = Katalog.VK_LCONTROL, A = Katalog.VK_LMENU, S = Katalog.VK_LSHIFT;
+        List<int> mod;
+        int f;
+        if (urutan < 12)
         {
-            Lapis.Mode1 => new List<int>(),
-            Lapis.Mode2 => new List<int> { Katalog.VK_LSHIFT },
-            _ => new List<int> { Katalog.VK_LCONTROL, Katalog.VK_LMENU },
-        };
-        int f = urutan;
-        if (urutan >= 12)
+            mod = lapis switch
+            {
+                Lapis.Mode1 => new List<int>(),
+                Lapis.Mode2 => new List<int> { S },
+                Lapis.Tahan => new List<int> { C, A },
+                Lapis.Menu3 => new List<int> { C },
+                Lapis.Menu4 => new List<int> { A },
+                _ => new List<int> { A, S },
+            };
+            f = urutan;
+        }
+        else
         {
-            f = urutan - 12;
-            if (!mod.Contains(Katalog.VK_LCONTROL)) mod.Insert(0, Katalog.VK_LCONTROL);
-            else mod.Add(Katalog.VK_LSHIFT);
+            int slot = (int)lapis * 4 + (urutan - 12);   // 0..23
+            mod = slot < 12 ? new List<int> { C, S } : new List<int> { C, A, S };
+            f = slot % 12;
         }
         int vk = 0x7C + f;   // F13 + f
         return new Aksi
@@ -319,6 +338,8 @@ public sealed class Pelaksana : IDisposable
                 catch (Exception e) { Galat?.Invoke(e.Message); }
             }
         }) { IsBackground = true, Name = "NumDeck-pelaksana" };
+        try { pekerja.SetApartmentState(ApartmentState.STA); }   // untuk membaca jendela File Explorer (COM)
+        catch { /* bukan Windows */ }
         pekerja.Start();
     }
 
@@ -393,10 +414,13 @@ public sealed class Pelaksana : IDisposable
             {
                 var jalur = Folder.Jalur(a.Nilai);
                 if (!Directory.Exists(jalur)) Directory.CreateDirectory(jalur);
+                // sudah terbuka? bawa ke depan / ciutkan (seperti ikon di taskbar)
+                if (a.Perilaku != Jendela.Baru && Jendela.AlihFolder(jalur, a.Perilaku)) break;
                 BukaShell(jalur);
                 break;
             }
             case JenisAksi.Buka:
+                if (a.Perilaku != Jendela.Baru && !Aksi.AlamatWebPublik(a.Nilai) && Jendela.AlihAplikasi(a.Nilai, a.Perilaku)) break;
                 BukaShell(a.Nilai);
                 break;
             case JenisAksi.KunciPc:

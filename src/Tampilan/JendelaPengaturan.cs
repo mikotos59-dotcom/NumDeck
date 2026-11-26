@@ -56,6 +56,41 @@ internal sealed class JendelaPengaturan : Form
         grupKosong.Controls.Add(mati);
         k.Controls.Add(grupKosong);
 
+        // ---------------- menu tambahan
+        k.Controls.Add(Judul("Menu tambahan (di Mode 2)"));
+        k.Controls.Add(Ket("Saat lampu NumLock nyala (Mode 2), tombol / * − bisa dipakai untuk pindah ke Menu 3, 4, 5 — seperti halaman di Stream Deck. " +
+                           "Tekan tombol yang sama lagi untuk kembali ke Mode 2. Kalau terlalu banyak, kurangi jumlahnya: tombol yang tidak dipakai untuk menu kembali jadi tombol biasa."));
+        var flowJumlah = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 0, 0, 4) };
+        foreach (var (n, teks) in new[] { (0, "Mati (2 menu saja)"), (1, "1 menu ( / )"), (2, "2 menu ( / * )"), (3, "3 menu ( / * − )") })
+        {
+            var rb = Pilih(teks, setelan.JumlahMenu == n);
+            rb.Margin = new Padding(0, 0, 14, 0);
+            rb.CheckedChanged += (_, _) =>
+            {
+                if (!rb.Checked) return;
+                setelan.Ubah(s => s.JumlahMenu = n);
+                SetelanBerubah?.Invoke();
+            };
+            flowJumlah.Controls.Add(rb);
+        }
+        k.Controls.Add(flowJumlah);
+        k.Controls.Add(Ket("Kembali otomatis ke Mode 2 kalau tidak ada tombol ditekan selama:"));
+        var flowWaktu = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 0, 0, 4) };
+        foreach (var (d, teks) in new[] { (0, "Tidak"), (5, "5 detik"), (10, "10 detik"), (20, "20 detik"), (30, "30 detik"), (60, "1 menit") })
+        {
+            var rb = Pilih(teks, setelan.BatasWaktuMenu == d);
+            rb.Margin = new Padding(0, 0, 14, 0);
+            rb.CheckedChanged += (_, _) =>
+            {
+                if (rb.Checked) setelan.Ubah(s => s.BatasWaktuMenu = d);
+            };
+            flowWaktu.Controls.Add(rb);
+        }
+        k.Controls.Add(flowWaktu);
+        var penanda = Centang("Tampilkan penanda menu di pojok layar selama berada di Menu 3–5", setelan.PenandaMenu);
+        penanda.CheckedChanged += (_, _) => setelan.Ubah(s => s.PenandaMenu = penanda.Checked);
+        k.Controls.Add(penanda);
+
         // ---------------- jangan disentuh
         k.Controls.Add(Judul("Program \"jangan disentuh\""));
         k.Controls.Add(Ket("Saat program di daftar ini sedang aktif (mis. game online dengan anti-cheat ketat), NumDeck diam dan numpad kembali normal. Begitu pindah ke program lain, NumDeck aktif lagi."));

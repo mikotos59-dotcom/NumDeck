@@ -18,6 +18,7 @@ internal static class Tema
     public static readonly Color Hijau = Color.FromArgb(43, 212, 125);
     public static readonly Color Merah = Color.FromArgb(255, 92, 108);
     public static readonly Color Kuning = Color.FromArgb(255, 196, 61);
+    public static readonly Color Ungu = Color.FromArgb(160, 112, 255);
 
     public static readonly Font Huruf = new("Segoe UI", 9.75f);
     public static readonly Font HurufKecil = new("Segoe UI", 8.25f);

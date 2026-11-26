@@ -13,7 +13,7 @@ public sealed class KodeFisik
 }
 
 /// <summary>Lapisan fungsi: Mode 1 (lampu NumLock mati), Mode 2 (lampu nyala), Tahan NumLock.</summary>
-public enum Lapis { Mode1, Mode2, Tahan }
+public enum Lapis { Mode1, Mode2, Tahan, Menu3, Menu4, Menu5 }
 
 /// <summary>Satu tombol numpad: id, label, letak di gambar, kode bawaan.</summary>
 public sealed record InfoTombol(
@@ -71,6 +71,20 @@ public static class Tombol
     {
         Lapis.Mode1 => "Mode 1",
         Lapis.Mode2 => "Mode 2",
+        Lapis.Menu3 => "Menu 3",
+        Lapis.Menu4 => "Menu 4",
+        Lapis.Menu5 => "Menu 5",
         _ => "Tahan NumLock",
     };
+
+    /// <summary>Tombol pindah menu di Mode 2: / → Menu 3, * → Menu 4, − → Menu 5.</summary>
+    public static readonly IReadOnlyList<(string Id, Lapis Menu)> TombolMenu = new[]
+    {
+        ("Bagi", Lapis.Menu3), ("Kali", Lapis.Menu4), ("Kurang", Lapis.Menu5),
+    };
+
+    public static bool AdalahMenuTambahan(Lapis l) => l is Lapis.Menu3 or Lapis.Menu4 or Lapis.Menu5;
+
+    /// <summary>Lapis yang memakai tombol pindah menu (Mode 2 dan menu tambahan).</summary>
+    public static bool PakaiTombolMenu(Lapis l) => l == Lapis.Mode2 || AdalahMenuTambahan(l);
 }

@@ -362,3 +362,68 @@ internal sealed class Osd : Form
         base.Dispose(disposing);
     }
 }
+
+/// <summary>Penanda kecil yang tetap tampil di pojok layar selama berada di menu tambahan (Menu 3–5).</summary>
+internal sealed class Penanda : Form
+{
+    private string teks = "";
+    private string sisa = "";
+
+    public Penanda()
+    {
+        FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
+        TopMost = true;
+        StartPosition = FormStartPosition.Manual;
+        BackColor = Tema.Panel;
+        Size = new Size(240, 40);
+        Opacity = 0.92;
+        SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
+    }
+
+    protected override bool ShowWithoutActivation => true;
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            cp.ExStyle |= 0x08000000 | 0x00000080 | 0x00000008 | 0x00000020;
+            return cp;
+        }
+    }
+
+    /// <summary>Tampilkan / perbarui. sisaDetik &lt; 0 = tanpa hitung mundur.</summary>
+    public void Atur(string isi, int sisaDetik)
+    {
+        var s = sisaDetik >= 0 ? $"⏱ {sisaDetik}" : "";
+        if (isi == teks && s == sisa && Visible) return;
+        teks = isi;
+        sisa = s;
+        var layar = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 720);
+        using (var g = CreateGraphics())
+        {
+            var u = g.MeasureString(teks + "   " + sisa, Tema.HurufTebal);
+            Width = Math.Max(170, (int)u.Width + 50);
+        }
+        // di atas tulisan pergantian mode (Osd)
+        Location = new Point(layar.Right - Width - 24, layar.Bottom - Height - 24 - 64);
+        Invalidate();
+        if (!Visible) Show();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        g.Clear(Tema.Panel);
+        using (var pena = new Pen(Tema.Ungu, 2)) g.DrawRectangle(pena, 1, 1, Width - 3, Height - 3);
+        using (var b = new SolidBrush(Tema.Ungu)) g.FillRectangle(b, 0, 0, 6, Height);
+        using var t = new SolidBrush(Tema.Teks);
+        using var r = new SolidBrush(Tema.TeksRedup);
+        using var fmt = new StringFormat { LineAlignment = StringAlignment.Center };
+        using var kanan = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Far };
+        g.DrawString(teks, Tema.HurufTebal, t, new RectangleF(16, 0, Width - 20, Height), fmt);
+        if (sisa.Length > 0) g.DrawString(sisa, Tema.HurufKecil, r, new RectangleF(0, 0, Width - 10, Height), kanan);
+    }
+}

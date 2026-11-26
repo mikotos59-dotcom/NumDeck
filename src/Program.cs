@@ -63,6 +63,8 @@ internal sealed class AplikasiNumDeck : ApplicationContext
     private readonly Kait kait;
     private readonly NotifyIcon baki;
     private readonly Osd osd = new();
+    private readonly Penanda penanda = new();
+    private readonly System.Windows.Forms.Timer jamMenu = new() { Interval = 250 };
     private readonly Control penyambung = new();     // untuk memindahkan kejadian ke thread tampilan
     private readonly System.Windows.Forms.Timer jamPembaruan = new() { Interval = 12 * 60 * 60 * 1000 };
     private readonly Dictionary<string, Icon> ikonBaki = new();
@@ -150,6 +152,18 @@ internal sealed class AplikasiNumDeck : ApplicationContext
             Balon("NumDeck aktif", $"{setelan.NamaLapis(kait.ModeKini)} · ketuk NumLock untuk ganti mode", ToolTipIcon.None);
         }
 
+        // menu tambahan: batas waktu kembali ke Mode 2 + penanda di pojok layar
+        jamMenu.Tick += (_, _) =>
+        {
+            kait.CekMenu();
+            var m = kait.MenuAktif;
+            if (m != null && setelan.PenandaMenu && !kait.Tidur)
+                penanda.Atur($"📂 {setelan.NamaLapis(m.Value)}", kait.SisaDetikMenu);
+            else if (penanda.Visible)
+                penanda.Hide();
+        };
+        jamMenu.Start();
+
         // cek pembaruan: ± 4 detik setelah dibuka, lalu tiap 12 jam
         var awal = new System.Windows.Forms.Timer { Interval = 4000 };
         awal.Tick += (_, _) =>
@@ -227,15 +241,30 @@ internal sealed class AplikasiNumDeck : ApplicationContext
         PerbaruiBaki();
         if (!setelan.Osd) return;
         if (kait.Tidur) osd.Tampil("😴 NumDeck tidur", Tema.TeksRedup);
-        else osd.Tampil(setelan.NamaLapis(kait.ModeKini), kait.ModeKini == Lapis.Mode2 ? Tema.Hijau : Tema.Aksen);
+        else osd.Tampil(setelan.NamaLapis(kait.ModeKini),
+            Tombol.AdalahMenuTambahan(kait.ModeKini) ? Tema.Ungu : kait.ModeKini == Lapis.Mode2 ? Tema.Hijau : Tema.Aksen);
     }
 
     private void PerbaruiBaki()
     {
-        string kunci = kait.Tidur ? "z" : kait.ModeKini == Lapis.Mode2 ? "2" : "1";
+        string kunci = kait.Tidur ? "z" : kait.ModeKini switch
+        {
+            Lapis.Mode2 => "2",
+            Lapis.Menu3 => "3",
+            Lapis.Menu4 => "4",
+            Lapis.Menu5 => "5",
+            _ => "1",
+        };
         if (!ikonBaki.TryGetValue(kunci, out var ikon))
         {
-            ikon = BuatIkonBaki(kunci, kunci == "z" ? Color.FromArgb(110, 116, 130) : kunci == "2" ? Tema.Hijau : Tema.Aksen);
+            var warna = kunci switch
+            {
+                "z" => Color.FromArgb(110, 116, 130),
+                "2" => Tema.Hijau,
+                "1" => Tema.Aksen,
+                _ => Tema.Ungu,
+            };
+            ikon = BuatIkonBaki(kunci, warna);
             ikonBaki[kunci] = ikon;
         }
         baki.Icon = ikon;
@@ -362,6 +391,8 @@ internal sealed class AplikasiNumDeck : ApplicationContext
         {
             keluar = true;
             jamPembaruan.Dispose();
+            jamMenu.Dispose();
+            penanda.Dispose();
             baki.Dispose();
             osd.Dispose();
             penyambung.Dispose();

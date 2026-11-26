@@ -294,7 +294,38 @@ internal sealed class PanelAtur : Panel
             try { jalur = Folder.Jalur(draf.Nilai); } catch { jalur = draf.Nilai; }
             k.Controls.Add(Keterangan("Dipilih: " + jalur));
         }
+        k.Controls.Add(PilihanPerilaku());
         return k;
+    }
+
+    /// <summary>"Kalau sudah terbuka": seperti ikon taskbar (bawa ke depan / ciutkan), tutup, atau selalu buka baru.</summary>
+    private Control PilihanPerilaku(string? catatan = null)
+    {
+        var panel = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(0, 12, 0, 0) };
+        panel.Controls.Add(Tema.Tulisan("Kalau sudah terbuka:", Tema.HurufTebal));
+        var pilihan = new (string Nilai, string Teks)[]
+        {
+            ("", "Bawa ke depan · tekan lagi = ciutkan (seperti taskbar)"),
+            ("tutup", "Bawa ke depan · tekan lagi = tutup"),
+            ("depan", "Bawa ke depan saja (beberapa jendela = bergantian)"),
+            ("baru", "Selalu buka jendela baru"),
+        };
+        var cmb = new ComboBox
+        {
+            Width = 440, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Tema.Kartu, ForeColor = Tema.Teks,
+            FlatStyle = FlatStyle.Flat, Margin = new Padding(0, 4, 0, 2),
+        };
+        foreach (var p in pilihan) cmb.Items.Add(p.Teks);
+        var kini = draf.Perilaku == "ciutkan" ? "" : draf.Perilaku;
+        int i = Array.FindIndex(pilihan, p => p.Nilai == kini);
+        cmb.SelectedIndex = i < 0 ? 0 : i;
+        cmb.SelectedIndexChanged += (_, _) =>
+        {
+            if (cmb.SelectedIndex >= 0) draf.Perilaku = pilihan[cmb.SelectedIndex].Nilai;
+        };
+        panel.Controls.Add(cmb);
+        panel.Controls.Add(Keterangan(catatan ?? "Jendela yang tertutup jendela lain atau diciutkan langsung muncul di depan; tekan lagi saat sudah di depan untuk menciutkannya."));
+        return panel;
     }
 
     private Control DetailAplikasi()
@@ -351,6 +382,9 @@ internal sealed class PanelAtur : Panel
         var dipilih = Keterangan(string.IsNullOrEmpty(draf.Nilai) ? "" : "Dipilih: " + draf.Nilai);
         dipilih.Name = "dipilih";
         k.Controls.Add(dipilih);
+        k.Controls.Add(PilihanPerilaku(
+            "Jendela yang tertutup jendela lain atau diciutkan langsung muncul di depan; tekan lagi saat sudah di depan untuk menciutkannya. " +
+            "(Aplikasi dari Microsoft Store seperti Kalkulator kadang selalu dibuka baru.)"));
         return k;
     }
 
