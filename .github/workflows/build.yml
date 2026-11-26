@@ -1,0 +1,84 @@
+name: Build NumDeck
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Versi
+        id: versi
+        run: |
+          VERSI=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' NumDeck.csproj | head -n1 | tr -d '\r')
+          KODE=$(( ${{ github.run_number }} + 100 ))
+          echo "versi=$VERSI" >> "$GITHUB_OUTPUT"
+          echo "kode=$KODE" >> "$GITHUB_OUTPUT"
+          echo "NumDeck v$VERSI build $KODE"
+
+      - name: Build aplikasi
+        run: |
+          dotnet publish NumDeck.csproj -c Release -r win-x64 --self-contained true \
+            -p:KodeBuild=${{ steps.versi.outputs.kode }} \
+            -p:RepoGithub=${{ github.repository }} \
+            -p:DebugType=none -p:GenerateDocumentationFile=false \
+            -o publish
+          ls -la publish | head -n 20
+
+      - name: Buat installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress | Out-Null
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          $versi = "${{ steps.versi.outputs.versi }}"
+          $kode = "${{ steps.versi.outputs.kode }}"
+          $sumber = Resolve-Path "publish"
+          & $iscc "/DVersiApp=$versi" "/DSumber=$sumber" "installer\numdeck.iss"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Move-Item "dist\NumDeck-$versi-setup.exe" "dist\NumDeck-$versi-b$kode-setup.exe"
+          Get-ChildItem dist
+
+      - name: Terbitkan Release (dicek oleh aplikasi)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSI="${{ steps.versi.outputs.versi }}"
+          KODE="${{ steps.versi.outputs.kode }}"
+          CATATAN="$(git log -1 --pretty=%s)"
+          mkdir -p rilis
+          EXE=$(cd dist && ls *-setup.exe | head -n1)
+          UKURAN=$(stat -c%s "dist/$EXE")
+          jq -n --argjson kode $KODE --arg nama "NumDeck v$VERSI (build $KODE)" \
+            --arg catatan "$CATATAN" --arg file "$EXE" --argjson ukuran $UKURAN \
+            '{kode: $kode, nama: $nama, catatan: $catatan, file: $file, ukuran: $ukuran}' > rilis/versi.json
+          cat rilis/versi.json
+          gh release create "b$KODE" "dist/$EXE" rilis/versi.json \
+            --title "NumDeck v$VERSI (build $KODE)" --notes "$CATATAN" --latest
+          # simpan 5 rilis terakhir saja
+          gh release list --limit 100 --json tagName --jq '.[5:][].tagName' | while read t; do
+            gh release delete "$t" --yes --cleanup-tag || true
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NumDeck-installer
+          path: dist/*-setup.exe
+          if-no-files-found: error
