@@ -13,11 +13,14 @@ internal sealed class JendelaUtama : Form
     private readonly PanelAtur atur;
     private readonly RadioButton[] tabMode = new RadioButton[3];
     private readonly Label lblStatus;
+    private readonly Button btnProfil;
     private Lapis lapis = Lapis.Mode1;
 
     /// <summary>Minta jendela lain dibuka (diisi oleh AplikasiNumDeck).</summary>
     public event Action? MintaPengaturan;
     public event Action? MintaCekTombol;
+    /// <summary>Profil berganti (untuk tray / tulisan pojok).</summary>
+    public event Action? ProfilBerganti;
 
     public JendelaUtama(Setelan setelan, Pelaksana pelaksana, Kait kait)
     {
@@ -33,11 +36,12 @@ internal sealed class JendelaUtama : Form
         MinimumSize = new Size(900, 600);
         KeyPreview = true;
 
-        // ---------------- bar atas
-        var atas = new TableLayoutPanel { Dock = DockStyle.Top, Height = 64, ColumnCount = 3, BackColor = Tema.Latar, Padding = new Padding(14, 12, 14, 8) };
-        atas.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        // ---------------- bar atas: tab mode (kiri), profil + tombol (kanan), status (baris kedua)
+        var atas = new TableLayoutPanel { Dock = DockStyle.Top, Height = 84, ColumnCount = 2, RowCount = 2, BackColor = Tema.Latar, Padding = new Padding(14, 12, 14, 4) };
         atas.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         atas.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        atas.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        atas.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         var flowTab = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
         for (int i = 0; i < 3; i++)
         {
@@ -63,32 +67,47 @@ internal sealed class JendelaUtama : Form
         flowTab.Controls.Add(ganti);
         atas.Controls.Add(flowTab, 0, 0);
 
-        lblStatus = Tema.Tulisan("", Tema.Huruf, Tema.TeksRedup);
-        lblStatus.Margin = new Padding(12, 8, 0, 0);
-        atas.Controls.Add(lblStatus, 1, 0);
-
         var flowKanan = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
-        var reset = Tema.TombolBaru("⟲ Reset mode");
-        reset.Click += (_, _) => ResetMode();
+        btnProfil = Tema.TombolBaru("📁 Profil ▾");
+        btnProfil.Click += (_, _) => MenuProfil().Show(btnProfil, new Point(0, btnProfil.Height));
         var cek = Tema.TombolBaru("🔍 Cek tombol");
         cek.Click += (_, _) => MintaCekTombol?.Invoke();
         var atur2 = Tema.TombolBaru("⚙ Pengaturan");
         atur2.Click += (_, _) => MintaPengaturan?.Invoke();
-        foreach (var b in new[] { reset, cek, atur2 })
+        foreach (var b in new[] { btnProfil, cek, atur2 })
         {
             b.Margin = new Padding(6, 0, 0, 0);
             flowKanan.Controls.Add(b);
         }
-        atas.Controls.Add(flowKanan, 2, 0);
+        atas.Controls.Add(flowKanan, 1, 0);
+
+        lblStatus = Tema.Tulisan("", Tema.Huruf, Tema.TeksRedup, false);
+        lblStatus.Dock = DockStyle.Fill;
+        lblStatus.AutoEllipsis = true;
+        lblStatus.TextAlign = ContentAlignment.MiddleLeft;
+        lblStatus.Margin = new Padding(2, 6, 0, 0);
+        atas.Controls.Add(lblStatus, 0, 1);
+        atas.SetColumnSpan(lblStatus, 2);
 
         // ---------------- isi: numpad kiri, pengaturan kanan
         var tengah = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Tema.Latar, Padding = new Padding(14, 0, 14, 8) };
         tengah.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 44));
         tengah.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 56));
 
-        var kiri = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 2, BackColor = Tema.Panel, Margin = new Padding(0, 0, 10, 0) };
+        var kiri = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 3, BackColor = Tema.Panel, Margin = new Padding(0, 0, 10, 0) };
+        kiri.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         kiri.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         kiri.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var aksiMode = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, Padding = new Padding(10, 10, 10, 0), Margin = new Padding(0) };
+        var hantu = Tema.TombolBaru("👻 Isi tombol hantu");
+        new ToolTip().SetToolTip(hantu, "Isi tombol di mode ini dengan tombol tambahan F13–F24 sekaligus (semuanya beda, bisa dipasang di Discord / OBS / game)");
+        hantu.Click += (_, _) => IsiHantu();
+        var reset = Tema.TombolBaru("⟲ Reset mode");
+        reset.Click += (_, _) => ResetMode();
+        hantu.Margin = new Padding(0, 0, 6, 0);
+        aksiMode.Controls.Add(hantu);
+        aksiMode.Controls.Add(reset);
+        kiri.Controls.Add(aksiMode, 0, 0);
         papan = new PapanNumpad { Dock = DockStyle.Fill };
         papan.TombolDiklik += id =>
         {
@@ -101,15 +120,16 @@ internal sealed class JendelaUtama : Form
             }
             Pilih(id);
         };
-        kiri.Controls.Add(papan, 0, 0);
+        kiri.Controls.Add(papan, 0, 1);
         var legenda = Tema.Tulisan(
-            "Ketuk NumLock = ganti Mode 1 ⇄ Mode 2   ·   Tahan NumLock + tombol = lapis Tahan\n" +
-            "Tahan NumLock 2 detik = NumDeck tidur (numpad jadi angka biasa)   ·   Tombol garis putus-putus = belum diatur",
+            "Ketuk NumLock = ganti mode   ·   Tahan NumLock + tombol = lapis Tahan\n" +
+            "Tahan NumLock 2 detik = tidur (numpad jadi angka biasa)\n" +
+            "Garis putus-putus = tombol belum diatur",
             Tema.HurufKecil, Tema.TeksRedup, false);
         legenda.Dock = DockStyle.Fill;
-        legenda.Height = 44;
+        legenda.Height = 56;
         legenda.TextAlign = ContentAlignment.MiddleCenter;
-        kiri.Controls.Add(legenda, 0, 1);
+        kiri.Controls.Add(legenda, 0, 2);
         tengah.Controls.Add(kiri, 0, 0);
 
         atur = new PanelAtur(setelan, pelaksana, kait) { Dock = DockStyle.Fill, Margin = new Padding(0) };
@@ -181,6 +201,7 @@ internal sealed class JendelaUtama : Form
                 // tombol asli ditekan saat jendela aktif: langsung pilih tombol itu (di lapis Tahan kalau NumLock ditahan)
                 if (kait.NumLockDitahan && lapis != Lapis.Tahan) tabMode[(int)Lapis.Tahan].Checked = true;
                 Pilih(id);
+                Status($"Tombol {Tombol.Info(id)?.Label} dipilih (fungsinya tidak dijalankan karena jendela NumDeck sedang aktif — klik jendela lain untuk mencoba).");
             }
         });
     }
@@ -231,9 +252,13 @@ internal sealed class JendelaUtama : Form
             return;
         }
         lblStatus.ForeColor = Tema.TeksRedup;
-        lblStatus.Text = $"Aktif sekarang: {setelan.NamaLapis(kait.ModeKini)}" +
-                         (lapis == Lapis.Tahan ? "   ·   sedang mengatur lapis Tahan NumLock" : "");
+        lblStatus.Text = $"Profil: {setelan.ProfilAktif}   ·   Aktif: {setelan.NamaLapis(kait.ModeKini)}" +
+                         (lapis == Lapis.Tahan ? "   ·   mengatur lapis Tahan NumLock" : "") +
+                         "   ·   ⓘ Selama jendela ini aktif, numpad hanya MEMILIH tombol. Klik desktop / jendela lain untuk memakai fungsinya.";
+        btnProfil.Text = $"📁 {Potong(setelan.ProfilAktif, 18)} ▾";
     }
+
+    private static string Potong(string s, int n) => s.Length > n ? s[..(n - 1)] + "…" : s;
 
     private void Status(string teks)
     {
@@ -268,6 +293,106 @@ internal sealed class JendelaUtama : Form
         setelan.KosongkanLapis(lapis);
         papan.Invalidate();
         if (atur.IdTombol is { } id) atur.Muat(lapis, id);
+    }
+
+    private void IsiHantu()
+    {
+        var nama = setelan.NamaLapis(lapis);
+        var r = MessageBox.Show(this,
+            $"Isi tombol di \"{nama}\" dengan tombol hantu (F13–F24)?\n\n" +
+            "Semua tombol mendapat tombol tambahan yang berbeda — tinggal dipasang di pengaturan shortcut Discord / OBS / game " +
+            "(klik kolom shortcut-nya, lalu tekan tombol numpadnya).\n\n" +
+            "YES = timpa semua tombol di mode ini\nNO = isi tombol yang masih kosong saja\nCANCEL = batal",
+            "Isi tombol hantu", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+        if (r == DialogResult.Cancel) return;
+        int n = setelan.IsiHantu(lapis, r == DialogResult.Yes);
+        papan.Invalidate();
+        if (atur.IdTombol is { } id) atur.Muat(lapis, id);
+        Status(n == 0 ? "Tidak ada tombol kosong di mode ini." : $"👻 {n} tombol diisi tombol hantu.");
+    }
+
+    // ------------------------------------------------------------------ profil
+    private ContextMenuStrip MenuProfil()
+    {
+        var m = new ContextMenuStrip { Font = Tema.Huruf, ShowCheckMargin = true, ShowImageMargin = false };
+        foreach (var nama in setelan.DaftarProfil())
+        {
+            var item = new ToolStripMenuItem(nama) { Checked = nama == setelan.ProfilAktif };
+            item.Click += (_, _) =>
+            {
+                if (nama == setelan.ProfilAktif) return;
+                setelan.GantiProfil(nama);
+                SetelahGantiProfil($"Pindah ke profil \"{nama}\"");
+            };
+            m.Items.Add(item);
+        }
+        m.Items.Add(new ToolStripSeparator());
+        m.Items.Add("➕ Profil baru (kosong)…", null, (_, _) =>
+        {
+            var nama = Masukan.Tanya(this, "Profil baru", "Nama profil baru (mis. Game, Kerja, Streaming):", "Profil baru");
+            if (string.IsNullOrWhiteSpace(nama)) return;
+            var jadi = setelan.ProfilBaru(nama, null);
+            SetelahGantiProfil($"Profil \"{jadi}\" dibuat (masih kosong)");
+        });
+        m.Items.Add("📋 Salin jadi profil baru…", null, (_, _) =>
+        {
+            var nama = Masukan.Tanya(this, "Salin profil", "Nama untuk salinan profil ini:", setelan.ProfilAktif + " (salinan)");
+            if (string.IsNullOrWhiteSpace(nama)) return;
+            var jadi = setelan.ProfilBaru(nama, setelan.AmbilIsi());
+            SetelahGantiProfil($"Profil \"{jadi}\" dibuat dari salinan");
+        });
+        m.Items.Add("✎ Ganti nama profil…", null, (_, _) =>
+        {
+            var nama = Masukan.Tanya(this, "Ganti nama profil", "Nama baru:", setelan.ProfilAktif);
+            if (string.IsNullOrWhiteSpace(nama)) return;
+            setelan.GantiNamaProfil(nama);
+            SetelahGantiProfil(null);
+        });
+        var hapus = new ToolStripMenuItem("🗑 Hapus profil ini…", null, (_, _) =>
+        {
+            if (MessageBox.Show(this, $"Hapus profil \"{setelan.ProfilAktif}\"? Semua fungsi tombol di profil ini hilang.",
+                    "Hapus profil", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            setelan.HapusProfilAktif();
+            SetelahGantiProfil($"Profil dihapus. Sekarang: \"{setelan.ProfilAktif}\"");
+        }) { Enabled = setelan.DaftarProfil().Count > 1 };
+        m.Items.Add(hapus);
+        m.Items.Add(new ToolStripSeparator());
+        m.Items.Add("💾 Simpan profil ke file…", null, (_, _) =>
+        {
+            using var dlg = new SaveFileDialog { Filter = "Profil NumDeck (*.numdeck.json)|*.numdeck.json", FileName = setelan.ProfilAktif + ".numdeck.json" };
+            if (dlg.ShowDialog(this) != DialogResult.OK) return;
+            try
+            {
+                setelan.EksporProfil(dlg.FileName);
+                Status($"💾 Profil disimpan ke {Path.GetFileName(dlg.FileName)}");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Gagal menyimpan: " + ex.Message, "NumDeck", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        });
+        m.Items.Add("📂 Muat profil dari file…", null, (_, _) =>
+        {
+            using var dlg = new OpenFileDialog { Filter = "Profil NumDeck (*.numdeck.json;*.json)|*.numdeck.json;*.json" };
+            if (dlg.ShowDialog(this) != DialogResult.OK) return;
+            try
+            {
+                var jadi = setelan.ImporProfil(dlg.FileName);
+                SetelahGantiProfil($"📂 Profil \"{jadi}\" dimuat");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "File tidak bisa dibaca: " + ex.Message, "NumDeck", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        });
+        return m;
+    }
+
+    private void SetelahGantiProfil(string? pesan)
+    {
+        Segarkan();
+        ProfilBerganti?.Invoke();
+        if (pesan != null) Status(pesan);
     }
 
     public void Segarkan()

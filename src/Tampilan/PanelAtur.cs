@@ -388,9 +388,10 @@ internal sealed class PanelAtur : Panel
 
     private Control DetailTombol()
     {
-        var k = new TableLayoutPanel { ColumnCount = 1, RowCount = 3, BackColor = Tema.Panel };
+        var k = new TableLayoutPanel { ColumnCount = 1, RowCount = 4, BackColor = Tema.Panel };
         k.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         k.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        k.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         k.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         k.Controls.Add(Keterangan("Tombol numpad ini akan menjadi tombol lain. Ditahan = ikut ditahan (cocok untuk push-to-talk). " +
                                   "⭐ F13–F24 = tombol hantu: tidak ada di keyboard biasa, aman dipasang di Discord / OBS / game."), 0, 0);
@@ -415,19 +416,37 @@ internal sealed class PanelAtur : Panel
             if (draf.Vk == r.Vk) item.Selected = true;
         }
         lv.ShowItemToolTips = true;
+        // tahan bersama Ctrl / Shift / Alt (mis. Shift+F13) — tetap bisa ditahan
+        var barisMod = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
+        barisMod.Controls.Add(new Label { Text = "Sekalian tahan:", AutoSize = true, ForeColor = Tema.TeksRedup, Font = Tema.Huruf, Margin = new Padding(0, 5, 6, 0) });
+        var namaUsul = () => Katalog.TeksShortcut(draf.Pengubah, draf.Vk).Replace(" + ", "+");
+        foreach (var (teks, vkMod) in new[] { ("Ctrl", Katalog.VK_LCONTROL), ("Shift", Katalog.VK_LSHIFT), ("Alt", Katalog.VK_LMENU) })
+        {
+            var cb = new CheckBox { Text = teks, AutoSize = true, ForeColor = Tema.Teks, Font = Tema.Huruf, Checked = draf.Pengubah.Contains(vkMod), Margin = new Padding(0, 3, 10, 0) };
+            cb.CheckedChanged += (_, _) =>
+            {
+                draf.Pengubah.Remove(vkMod);
+                if (cb.Checked) draf.Pengubah.Add(vkMod);
+                // urutan tetap rapi: Ctrl, Alt, Shift
+                draf.Pengubah = draf.Pengubah.OrderBy(m => m == Katalog.VK_LCONTROL ? 0 : m == Katalog.VK_LMENU ? 1 : 2).ToList();
+                if (draf.Vk != 0) UsulNama(namaUsul());
+            };
+            barisMod.Controls.Add(cb);
+        }
         lv.SelectedIndexChanged += (_, _) =>
         {
             if (lv.SelectedItems.Count == 0 || lv.SelectedItems[0].Tag is not Katalog.PilihanTombol r) return;
             draf.Vk = r.Vk;
             draf.Ext = r.Ext;
-            UsulNama(r.Nama);
+            UsulNama(draf.Pengubah.Count > 0 ? namaUsul() : r.Nama);
             PerbaruiIkon();
         };
         k.Controls.Add(lv, 0, 1);
+        k.Controls.Add(barisMod, 0, 2);
         var tiru = Tema.TombolBaru("🎙 Tiru tombol dari keyboard…");
         tiru.Margin = new Padding(0, 6, 0, 0);
         tiru.Click += (_, _) => MulaiTiru(lv);
-        k.Controls.Add(tiru, 0, 2);
+        k.Controls.Add(tiru, 0, 3);
         lv.HandleCreated += (_, _) => lv.SelectedItems.Cast<ListViewItem>().FirstOrDefault()?.EnsureVisible();
         return k;
     }

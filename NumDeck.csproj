@@ -12,7 +12,7 @@
     <ApplicationManifest>aset\app.manifest</ApplicationManifest>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <!-- versi aplikasi; nomor build (kode) diisi oleh GitHub Actions -->
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <KodeBuild>0</KodeBuild>
     <RepoGithub>mikotos59-dotcom/numdeck</RepoGithub>
     <Company>Bengkel SuS</Company>

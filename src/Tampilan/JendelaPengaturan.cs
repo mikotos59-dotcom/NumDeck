@@ -42,6 +42,9 @@ internal sealed class JendelaPengaturan : Form
         var osd = Centang("Tampilkan tulisan kecil di pojok layar saat mode berganti", setelan.Osd);
         osd.CheckedChanged += (_, _) => setelan.Ubah(s => s.Osd = osd.Checked);
         k.Controls.Add(osd);
+        var osdAksi = Centang("Tampilkan nama fungsi di pojok layar saat tombol ditekan", setelan.OsdAksi);
+        osdAksi.CheckedChanged += (_, _) => setelan.Ubah(s => s.OsdAksi = osdAksi.Checked);
+        k.Controls.Add(osdAksi);
 
         k.Controls.Add(Ket("Tombol numpad yang belum diatur:"));
         var angka = Pilih("Tetap jadi angka biasa (walau lampu NumLock mati)", setelan.TombolKosong != "mati");
@@ -102,9 +105,10 @@ internal sealed class JendelaPengaturan : Form
         k.Controls.Add(Ket("Perlu hanya kalau numpad tidak berfungsi di game / aplikasi yang dijalankan sebagai administrator."));
 
         // ---------------- cadangan
-        k.Controls.Add(Judul("Cadangan"));
+        k.Controls.Add(Judul("Cadangan semua profil"));
+        k.Controls.Add(Ket("Semua profil & pengaturan dalam satu file. Untuk menyimpan / memuat satu profil saja, pakai tombol 📁 Profil di jendela utama."));
         var barisCadangan = new FlowLayoutPanel { AutoSize = true };
-        var ekspor = Tema.TombolBaru("⬆ Ekspor pengaturan…");
+        var ekspor = Tema.TombolBaru("⬆ Simpan cadangan…");
         ekspor.Click += (_, _) =>
         {
             using var dlg = new SaveFileDialog { Filter = "Pengaturan NumDeck (*.numdeck.json)|*.numdeck.json", FileName = "NumDeck.numdeck.json" };
@@ -119,7 +123,7 @@ internal sealed class JendelaPengaturan : Form
                 MessageBox.Show(this, "Gagal menyimpan: " + ex.Message, "NumDeck", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         };
-        var impor = Tema.TombolBaru("⬇ Impor pengaturan…");
+        var impor = Tema.TombolBaru("⬇ Muat cadangan…");
         impor.Click += (_, _) =>
         {
             using var dlg = new OpenFileDialog { Filter = "Pengaturan NumDeck (*.numdeck.json;*.json)|*.numdeck.json;*.json" };

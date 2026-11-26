@@ -101,6 +101,14 @@ internal sealed class AplikasiNumDeck : ApplicationContext
             MessageBox.Show("NumDeck tidak bisa membaca keyboard:\n" + e.Message, "NumDeck", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         kait.KeadaanBerubah += () => Jalankan(KeadaanBerubah);
+        kait.AksiDijalankan += (lapis, id, aksi) =>
+        {
+            if (!setelan.OsdAksi) return;
+            var ikon = aksi.IkonOtomatis();
+            if (ikon.StartsWith("app:") || ikon.StartsWith("file:")) ikon = "▶";
+            var nama = string.IsNullOrWhiteSpace(aksi.Nama) ? aksi.Keterangan() : aksi.Nama;
+            Jalankan(() => osd.Tampil($"{ikon}  {nama}", lapis == Lapis.Tahan ? Tema.Kuning : lapis == Lapis.Mode2 ? Tema.Hijau : Tema.Aksen, 900));
+        };
         PerbaruiBaki();
 
         // jendela lain minta NumDeck ditampilkan (aplikasi dibuka dua kali)
@@ -173,6 +181,25 @@ internal sealed class AplikasiNumDeck : ApplicationContext
         menuTidur = new ToolStripMenuItem("Tidurkan NumDeck", null, (_, _) => kait.AturTidur(!kait.Tidur));
         m.Items.Add(menuMode);
         m.Items.Add(menuTidur);
+        var menuProfil = new ToolStripMenuItem("Profil");
+        menuProfil.DropDownItems.Add("(memuat)");
+        menuProfil.DropDownOpening += (_, _) =>
+        {
+            menuProfil.DropDownItems.Clear();
+            foreach (var nama in setelan.DaftarProfil())
+            {
+                var item = new ToolStripMenuItem(nama) { Checked = nama == setelan.ProfilAktif };
+                item.Click += (_, _) =>
+                {
+                    if (nama == setelan.ProfilAktif) return;
+                    setelan.GantiProfil(nama);
+                    utama?.Segarkan();
+                    ProfilBerganti();
+                };
+                menuProfil.DropDownItems.Add(item);
+            }
+        };
+        m.Items.Add(menuProfil);
         m.Items.Add(new ToolStripSeparator());
         m.Items.Add("Cek tombol", null, (_, _) => BukaKenali(false));
         m.Items.Add("Pengaturan", null, (_, _) => BukaPengaturan());
@@ -182,10 +209,17 @@ internal sealed class AplikasiNumDeck : ApplicationContext
         m.Opening += (_, _) =>
         {
             menuMode!.Text = $"Mode sekarang: {setelan.NamaLapis(kait.ModeKini)} (klik untuk ganti)";
+            menuProfil.Text = $"Profil: {setelan.ProfilAktif}";
             menuMode.Enabled = !kait.Tidur;
             menuTidur!.Text = kait.Tidur ? "Bangunkan NumDeck" : "Tidurkan NumDeck (numpad normal)";
         };
         return m;
+    }
+
+    private void ProfilBerganti()
+    {
+        PerbaruiBaki();
+        if (setelan.Osd) osd.Tampil("📁 " + setelan.ProfilAktif, Tema.Kuning);
     }
 
     private void KeadaanBerubah()
@@ -205,7 +239,7 @@ internal sealed class AplikasiNumDeck : ApplicationContext
             ikonBaki[kunci] = ikon;
         }
         baki.Icon = ikon;
-        var teks = kait.Tidur ? "NumDeck — tidur (numpad normal)" : $"NumDeck — {setelan.NamaLapis(kait.ModeKini)}";
+        var teks = kait.Tidur ? "NumDeck — tidur (numpad normal)" : $"NumDeck — {setelan.ProfilAktif} · {setelan.NamaLapis(kait.ModeKini)}";
         baki.Text = teks.Length > 63 ? teks[..63] : teks;
     }
 
@@ -239,6 +273,7 @@ internal sealed class AplikasiNumDeck : ApplicationContext
             utama = new JendelaUtama(setelan, pelaksana, kait);
             utama.MintaPengaturan += BukaPengaturan;
             utama.MintaCekTombol += () => BukaKenali(false);
+            utama.ProfilBerganti += ProfilBerganti;
         }
         if (!utama.Visible) utama.Show();
         if (utama.WindowState == FormWindowState.Minimized) utama.WindowState = FormWindowState.Normal;

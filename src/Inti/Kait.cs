@@ -32,6 +32,13 @@ public sealed class Kait : IDisposable
     private bool numLockDitahan;
     private bool adaTombolLain;
     private long waktuTekanNumLock;
+    private long waktuNumLockTerakhir;
+
+    /// <summary>Jeda terlama antar "ulang otomatis" keyboard. Lebih dari ini = tekanan baru (lepas sebelumnya terlewat).</summary>
+    private const long BATAS_ULANG = 1200;
+
+    /// <summary>Waktu sinyal turun terakhir tiap tombol numpad (untuk mengenali lepas yang terlewat).</summary>
+    private readonly Dictionary<string, long> terakhir = new();
 
     /// <summary>Tombol numpad yang sedang ditahan & apa yang dikerjakan saat ditekan.</summary>
     private readonly Dictionary<string, Tekanan> ditekan = new();
@@ -128,6 +135,7 @@ public sealed class Kait : IDisposable
     {
         if (Tidur == tidur) return;
         Tidur = tidur;
+        numLockDitahan = false;
         LepasSemua();
         KeadaanBerubah?.Invoke();
     }
@@ -173,6 +181,10 @@ public sealed class Kait : IDisposable
         var perekam = Perekam;
         if (perekam != null)
         {
+            // selama merekam, keadaan tombol biasa dilupakan supaya tidak ada yang "tersangkut"
+            numLockDitahan = false;
+            ditekan.Clear();
+            terakhir.Clear();
             bool blok = perekam(vk, sc, ext, turun);
             return blok;
         }
@@ -195,7 +207,11 @@ public sealed class Kait : IDisposable
     {
         if (turun)
         {
-            if (numLockDitahan) return true;              // ulang otomatis saat ditahan
+            long kini = Environment.TickCount64;
+            long jarak = kini - waktuNumLockTerakhir;
+            waktuNumLockTerakhir = kini;
+            // ulang otomatis datang tiap ± 30–500 ms; kalau jedanya lama, berarti sinyal "dilepas" sebelumnya terlewat
+            if (numLockDitahan && jarak < BATAS_ULANG) return true;
             numLockDitahan = true;
             adaTombolLain = false;
             waktuTekanNumLock = Environment.TickCount64;
@@ -226,10 +242,21 @@ public sealed class Kait : IDisposable
     {
         if (!turun)
         {
+            terakhir.Remove(id);
             if (!ditekan.Remove(id, out var t)) return false;
             if (t.VkPengganti != 0) pelaksana.Mentah(t.VkPengganti, false);
             else if (t.Aksi != null) pelaksana.Lepas(t.Aksi);
             return true;
+        }
+
+        long sekarang = Environment.TickCount64;
+        bool tekananBaru = !terakhir.TryGetValue(id, out var sebelumnya) || sekarang - sebelumnya >= BATAS_ULANG;
+        terakhir[id] = sekarang;
+        if (tekananBaru && ditekan.Remove(id, out var tersangkut))
+        {
+            // sinyal "dilepas" sebelumnya terlewat: lepaskan dulu, lalu proses sebagai tekanan baru
+            if (tersangkut.VkPengganti != 0) pelaksana.Mentah(tersangkut.VkPengganti, false);
+            else if (tersangkut.Aksi != null) pelaksana.Lepas(tersangkut.Aksi);
         }
 
         // ditahan (ulang otomatis)
@@ -247,6 +274,18 @@ public sealed class Kait : IDisposable
         }
 
         if (Tidur || ProgramDikecualikan()) return false;
+
+        if (numLockDitahan)
+        {
+            // NumLock yang ditahan sendirian selalu mengirim "ulang otomatis". Kalau sudah lama sepi
+            // (dan belum dipakai bersama tombol lain), berarti sinyal "dilepas" terlewat: anggap sudah dilepas.
+            long sepi = sekarang - waktuNumLockTerakhir;
+            if ((!adaTombolLain && sepi >= BATAS_ULANG) || sekarang - waktuTekanNumLock > 30_000)
+            {
+                numLockDitahan = false;
+                Kabar(() => TombolFisik?.Invoke(Tombol.NumLock, false));
+            }
+        }
 
         Lapis lapis;
         if (numLockDitahan)

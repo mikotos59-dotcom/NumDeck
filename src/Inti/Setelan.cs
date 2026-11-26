@@ -3,6 +3,17 @@ using System.Text.Json.Serialization;
 
 namespace NumDeck.Inti;
 
+/// <summary>Isi satu profil: fungsi semua tombol di 3 lapis + nama mode.</summary>
+public sealed class IsiProfil
+{
+    public Dictionary<string, Aksi> Mode1 { get; set; } = new();
+    public Dictionary<string, Aksi> Mode2 { get; set; } = new();
+    public Dictionary<string, Aksi> Tahan { get; set; } = new();
+    public string NamaMode1 { get; set; } = "Mode 1";
+    public string NamaMode2 { get; set; } = "Pintasan";
+    public string NamaTahan { get; set; } = "Tahan NumLock";
+}
+
 /// <summary>Semua pengaturan NumDeck, disimpan di %APPDATA%\NumDeck\setelan.json.</summary>
 public sealed class Setelan
 {
@@ -22,10 +33,17 @@ public sealed class Setelan
     public string NamaMode2 { get; set; } = "Pintasan";
     public string NamaTahan { get; set; } = "Tahan NumLock";
 
+    /// <summary>Nama profil yang sedang dipakai (isinya = Mode1/Mode2/Tahan di atas).</summary>
+    public string ProfilAktif { get; set; } = "Utama";
+    /// <summary>Profil lain yang tersimpan (tidak termasuk yang aktif).</summary>
+    public Dictionary<string, IsiProfil> Profil { get; set; } = new();
+
     /// <summary>Tombol yang belum diatur: "angka" = tetap angka biasa, "mati" = tidak melakukan apa-apa.</summary>
     public string TombolKosong { get; set; } = "angka";
     /// <summary>Tulisan kecil di pojok layar saat mode berganti.</summary>
     public bool Osd { get; set; } = true;
+    /// <summary>Tulisan kecil di pojok saat tombol ditekan (nama fungsinya) — membantu memastikan tombol bekerja.</summary>
+    public bool OsdAksi { get; set; } = true;
     public bool MulaiBersamaWindows { get; set; } = true;
     /// <summary>Nama program (mis. "valorant.exe"): saat aktif di depan, NumDeck tidur.</summary>
     public List<string> Kecualikan { get; set; } = new();
@@ -142,6 +160,9 @@ public sealed class Setelan
         Tahan ??= new();
         Rusak ??= new();
         Kecualikan ??= new();
+        Profil ??= new();
+        if (string.IsNullOrWhiteSpace(ProfilAktif)) ProfilAktif = "Utama";
+        Profil.Remove(ProfilAktif);
     }
 
     public void Simpan()
@@ -168,13 +189,15 @@ public sealed class Setelan
         File.WriteAllText(jalur, json);
     }
 
-    /// <summary>Ambil fungsi tombol & pengaturan dari file ekspor. Kode fisik keyboard tidak ikut (beda PC beda keyboard).</summary>
+    /// <summary>Ambil semua profil & pengaturan dari file cadangan. Kode fisik keyboard tidak ikut (beda PC beda keyboard).</summary>
     public void Impor(string jalur)
     {
         var s = JsonSerializer.Deserialize<Setelan>(File.ReadAllText(jalur), Opsi) ?? throw new InvalidDataException("File tidak dikenali");
         s.Rapikan();
         lock (kunci)
         {
+            ProfilAktif = s.ProfilAktif;
+            Profil = s.Profil;
             Mode1 = s.Mode1;
             Mode2 = s.Mode2;
             Tahan = s.Tahan;
@@ -186,6 +209,147 @@ public sealed class Setelan
             Kecualikan = s.Kecualikan;
         }
         Simpan();
+    }
+
+    // ------------------------------------------------------------------ profil
+    private static IsiProfil Salin(IsiProfil i) =>
+        JsonSerializer.Deserialize<IsiProfil>(JsonSerializer.Serialize(i, Opsi), Opsi) ?? new IsiProfil();
+
+    /// <summary>Salinan isi profil yang sedang aktif.</summary>
+    public IsiProfil AmbilIsi()
+    {
+        lock (kunci)
+        {
+            return Salin(new IsiProfil
+            {
+                Mode1 = Mode1, Mode2 = Mode2, Tahan = Tahan, NamaMode1 = NamaMode1, NamaMode2 = NamaMode2, NamaTahan = NamaTahan,
+            });
+        }
+    }
+
+    private void Terapkan(IsiProfil i)
+    {
+        var c = Salin(i);
+        Mode1 = c.Mode1 ?? new();
+        Mode2 = c.Mode2 ?? new();
+        Tahan = c.Tahan ?? new();
+        NamaMode1 = c.NamaMode1;
+        NamaMode2 = c.NamaMode2;
+        NamaTahan = c.NamaTahan;
+    }
+
+    /// <summary>Semua nama profil, yang aktif lebih dulu.</summary>
+    public List<string> DaftarProfil()
+    {
+        lock (kunci)
+            return new[] { ProfilAktif }.Concat(Profil.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase)).ToList();
+    }
+
+    public string NamaProfilUnik(string usul)
+    {
+        var dasar = string.IsNullOrWhiteSpace(usul) ? "Profil" : usul.Trim();
+        if (dasar.Length > 30) dasar = dasar[..30];
+        lock (kunci)
+        {
+            bool Ada(string n) => string.Equals(n, ProfilAktif, StringComparison.OrdinalIgnoreCase) ||
+                                  Profil.Keys.Any(k => string.Equals(k, n, StringComparison.OrdinalIgnoreCase));
+            if (!Ada(dasar)) return dasar;
+            int i = 2;
+            while (Ada($"{dasar} ({i})")) i++;
+            return $"{dasar} ({i})";
+        }
+    }
+
+    /// <summary>Pindah ke profil lain (yang sekarang disimpan dulu).</summary>
+    public void GantiProfil(string nama)
+    {
+        lock (kunci)
+        {
+            if (nama == ProfilAktif || !Profil.TryGetValue(nama, out var tujuan)) return;
+            Profil[ProfilAktif] = AmbilIsi();
+            Profil.Remove(nama);
+            Terapkan(tujuan);
+            ProfilAktif = nama;
+        }
+        Simpan();
+    }
+
+    /// <summary>Buat profil baru lalu langsung dipakai. isi null = kosong.</summary>
+    public string ProfilBaru(string nama, IsiProfil? isi)
+    {
+        var unik = NamaProfilUnik(nama);
+        lock (kunci)
+        {
+            Profil[ProfilAktif] = AmbilIsi();
+            Terapkan(isi ?? new IsiProfil());
+            ProfilAktif = unik;
+        }
+        Simpan();
+        return unik;
+    }
+
+    public void GantiNamaProfil(string baru)
+    {
+        lock (kunci)
+        {
+            var b = baru.Trim();
+            if (b.Length == 0 || b == ProfilAktif) return;
+            ProfilAktif = NamaProfilUnik(b);
+        }
+        Simpan();
+    }
+
+    /// <summary>Hapus profil yang aktif lalu pindah ke profil lain. false = tinggal satu profil.</summary>
+    public bool HapusProfilAktif()
+    {
+        lock (kunci)
+        {
+            if (Profil.Count == 0) return false;
+            var lain = Profil.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase).First();
+            var isi = Profil[lain];
+            Profil.Remove(lain);
+            Terapkan(isi);
+            ProfilAktif = lain;
+        }
+        Simpan();
+        return true;
+    }
+
+    /// <summary>Simpan profil aktif ke file (untuk cadangan / dibagikan).</summary>
+    public void EksporProfil(string jalur)
+    {
+        var isi = AmbilIsi();
+        File.WriteAllText(jalur, JsonSerializer.Serialize(isi, Opsi));
+    }
+
+    /// <summary>Muat profil dari file sebagai profil baru. Mengembalikan namanya.</summary>
+    public string ImporProfil(string jalur)
+    {
+        var isi = JsonSerializer.Deserialize<IsiProfil>(File.ReadAllText(jalur), Opsi) ?? throw new InvalidDataException("File tidak dikenali");
+        var nama = Path.GetFileNameWithoutExtension(jalur);
+        if (nama.EndsWith(".numdeck", StringComparison.OrdinalIgnoreCase)) nama = nama[..^8];
+        return ProfilBaru(nama, isi);
+    }
+
+    /// <summary>Isi tombol hantu ke satu lapis. timpa=false: hanya tombol yang kosong. Mengembalikan jumlah tombol yang diisi.</summary>
+    public int IsiHantu(Lapis l, bool timpa)
+    {
+        int n = 0, i = 0;
+        lock (kunci)
+        {
+            var lap = Lapisan(l);
+            foreach (var t in Tombol.BisaDiatur)
+            {
+                if (timpa || !lap.ContainsKey(t.Id))
+                {
+                    lap[t.Id] = Aksi.Hantu(l, i);
+                    n++;
+                }
+                i++;
+            }
+        }
+        Simpan();
+        return n;
     }
 
     /// <summary>Kembali seperti baru dipasang (kode fisik keyboard tetap).</summary>

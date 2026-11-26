@@ -62,6 +62,36 @@ public sealed class Aksi
         Jenis = JenisAksi.Shortcut, Vk = vk, Pengubah = pengubah.ToList(), Nama = nama,
     };
 
+    /// <summary>
+    /// Tombol hantu ke-[urutan] (0..15) untuk sebuah lapis — semuanya beda, jadi bisa dipasang terpisah di Discord/OBS/game:
+    ///  • Mode 1        : F13–F24, lalu Ctrl+F13–F16
+    ///  • Mode 2        : Shift+F13–F24, lalu Ctrl+Shift+F13–F16
+    ///  • Tahan NumLock : Ctrl+Alt+F13–F24, lalu Ctrl+Alt+Shift+F13–F16
+    /// Bisa ditahan (cocok untuk push-to-talk).
+    /// </summary>
+    public static Aksi Hantu(Lapis lapis, int urutan)
+    {
+        var mod = lapis switch
+        {
+            Lapis.Mode1 => new List<int>(),
+            Lapis.Mode2 => new List<int> { Katalog.VK_LSHIFT },
+            _ => new List<int> { Katalog.VK_LCONTROL, Katalog.VK_LMENU },
+        };
+        int f = urutan;
+        if (urutan >= 12)
+        {
+            f = urutan - 12;
+            if (!mod.Contains(Katalog.VK_LCONTROL)) mod.Insert(0, Katalog.VK_LCONTROL);
+            else mod.Add(Katalog.VK_LSHIFT);
+        }
+        int vk = 0x7C + f;   // F13 + f
+        return new Aksi
+        {
+            Jenis = JenisAksi.Tombol, Vk = vk, Pengubah = mod, Ikon = "👻",
+            Nama = Katalog.TeksShortcut(mod, vk).Replace(" + ", "+"),
+        };
+    }
+
     /// <summary>Ikon yang dipakai: pilihan pengguna, atau otomatis sesuai fungsi.</summary>
     public string IkonOtomatis()
     {
@@ -101,7 +131,7 @@ public sealed class Aksi
                 ? Folder.Khusus.FirstOrDefault(f => "khusus:" + f.Kunci == Nilai)?.Nama ?? Nilai
                 : Nilai),
             JenisAksi.Buka => "Buka " + Nilai,
-            JenisAksi.Tombol => "Jadi tombol " + Katalog.NamaVk(Vk),
+            JenisAksi.Tombol => "Jadi tombol " + (Pengubah.Count > 0 ? Katalog.TeksShortcut(Pengubah, Vk) : Katalog.NamaVk(Vk)),
             JenisAksi.Shortcut => "Shortcut " + Katalog.TeksShortcut(Pengubah, Vk),
             JenisAksi.Media => Katalog.Media.FirstOrDefault(m => m.Vk == Vk)?.Nama ?? "Tombol media",
             JenisAksi.Teks => "Ketik: " + (Nilai.Length > 30 ? Nilai[..30] + "…" : Nilai),
@@ -303,7 +333,13 @@ public sealed class Pelaksana : IDisposable
     /// <summary>Tombol dilepas (penting untuk jenis Tombol: tahan = tahan).</summary>
     public void Lepas(Aksi a)
     {
-        if (a.Jenis == JenisAksi.Tombol) Masuk(() => KirimTombol(a.Vk, a.Ext || Katalog.PerluExt(a.Vk), false));
+        if (a.Jenis == JenisAksi.Tombol) Masuk(() => LepasTombol(a));
+    }
+
+    private static void LepasTombol(Aksi a)
+    {
+        KirimTombol(a.Vk, a.Ext || Katalog.PerluExt(a.Vk), false);
+        for (int i = a.Pengubah.Count - 1; i >= 0; i--) KirimTombol(a.Pengubah[i], Katalog.PerluExt(a.Pengubah[i]), false);
     }
 
     /// <summary>Tombol masih ditahan (ulang otomatis keyboard).</summary>
@@ -326,7 +362,7 @@ public sealed class Pelaksana : IDisposable
     public void Coba(Aksi a) => Masuk(() =>
     {
         Jalankan(a);
-        if (a.Jenis == JenisAksi.Tombol) KirimTombol(a.Vk, a.Ext || Katalog.PerluExt(a.Vk), false);
+        if (a.Jenis == JenisAksi.Tombol) LepasTombol(a);
     });
 
     private void Jalankan(Aksi a)
@@ -334,6 +370,7 @@ public sealed class Pelaksana : IDisposable
         switch (a.Jenis)
         {
             case JenisAksi.Tombol:
+                foreach (var p in a.Pengubah) KirimTombol(p, Katalog.PerluExt(p), true);
                 KirimTombol(a.Vk, a.Ext || Katalog.PerluExt(a.Vk), true);
                 break;
             case JenisAksi.Shortcut:

@@ -326,8 +326,9 @@ internal sealed class Osd : Form
         }
     }
 
-    public void Tampil(string isi, Color w)
+    public void Tampil(string isi, Color w, int lama = 1300)
     {
+        jam.Interval = lama;
         teks = isi;
         warna = w;
         var layar = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 720);
