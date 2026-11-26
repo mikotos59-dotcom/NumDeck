@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>NumDeck</RootNamespace>
+    <AssemblyName>NumDeck</AssemblyName>
+    <ApplicationIcon>aset\numdeck.ico</ApplicationIcon>
+    <ApplicationManifest>aset\app.manifest</ApplicationManifest>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <!-- versi aplikasi; nomor build (kode) diisi oleh GitHub Actions -->
+    <Version>0.1.0</Version>
+    <KodeBuild>0</KodeBuild>
+    <RepoGithub>mikotos59-dotcom/numdeck</RepoGithub>
+    <Company>Bengkel SuS</Company>
+    <Product>NumDeck</Product>
+    <Copyright>@SuS_X_x</Copyright>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <TieredPGO>true</TieredPGO>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>KodeBuild</_Parameter1>
+      <_Parameter2>$(KodeBuild)</_Parameter2>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>RepoGithub</_Parameter1>
+      <_Parameter2>$(RepoGithub)</_Parameter2>
+    </AssemblyAttribute>
+    <EmbeddedResource Include="aset\numdeck.ico" LogicalName="numdeck.ico" />
+  </ItemGroup>
+
+</Project>

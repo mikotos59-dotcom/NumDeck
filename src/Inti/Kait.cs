@@ -1,0 +1,350 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+namespace NumDeck.Inti;
+
+/// <summary>
+/// Penangkap tombol keyboard (low-level hook) — jantung NumDeck.
+///
+/// Aturan:
+///  • Tombol numpad dikenali dari kode fisiknya (scancode), jadi tidak terpengaruh keadaan NumLock.
+///    Enter / + / − / dll di keyboard utama tidak pernah disentuh.
+///  • Ketuk NumLock      → ganti Mode 1 ⇄ Mode 2 (lampu ikut berganti).
+///  • Tahan NumLock + tombol numpad → Lapis "Tahan NumLock" (lampu tidak berubah).
+///  • Tahan NumLock + tombol lain   → tombol itu normal, mode tidak berganti.
+///  • Tahan NumLock ≥ 2 detik sendirian → NumDeck tidur / bangun (numpad jadi angka biasa).
+///  • Program di daftar "jangan disentuh" sedang aktif → NumDeck diam.
+///
+/// Berjalan di thread sendiri dengan antrean pesan sendiri, supaya tidak pernah tersendat
+/// walau jendela NumDeck sedang sibuk.
+/// </summary>
+public sealed class Kait : IDisposable
+{
+    private readonly Setelan setelan;
+    private readonly Pelaksana pelaksana;
+    private Thread? thread;
+    private uint idThread;
+    private IntPtr kait = IntPtr.Zero;
+    private Win32.LowLevelKeyboardProc? proc;   // disimpan supaya tidak dibuang oleh GC
+
+    // keadaan NumLock
+    private volatile bool numLockNyala;
+    private bool numLockDitahan;
+    private bool adaTombolLain;
+    private long waktuTekanNumLock;
+
+    /// <summary>Tombol numpad yang sedang ditahan & apa yang dikerjakan saat ditekan.</summary>
+    private readonly Dictionary<string, Tekanan> ditekan = new();
+
+    private sealed record Tekanan(Aksi? Aksi, int VkPengganti);
+
+    /// <summary>NumDeck sedang tidur (numpad jadi angka biasa).</summary>
+    public bool Tidur { get; private set; }
+
+    public bool NumLockNyala => numLockNyala;
+
+    /// <summary>NumLock sedang ditahan (lapis Tahan).</summary>
+    public bool NumLockDitahan => numLockDitahan;
+
+    /// <summary>
+    /// Jendela NumDeck sedang aktif: menekan tombol numpad hanya memilih tombol itu di gambar
+    /// (fungsi tidak dijalankan). NumLock tetap mengganti mode.
+    /// </summary>
+    public volatile bool HanyaPilih;
+
+    /// <summary>Lapisan yang aktif sekarang (Mode 1 / Mode 2).</summary>
+    public Lapis ModeKini => numLockNyala ? Lapis.Mode2 : Lapis.Mode1;
+
+    /// <summary>
+    /// Saat diisi (kenali keyboard, cek tombol, rekam shortcut): SEMUA tombol asli dilaporkan ke sini
+    /// dan pemrosesan biasa dilewati. Argumen: vk, scancode, extended, turun. Kembalikan true = tombol diblok.
+    /// </summary>
+    public volatile Func<int, uint, bool, bool, bool>? Perekam;
+
+    /// <summary>Tombol numpad fisik ditekan/dilepas (id, turun) — untuk menyalakan tombol di gambar.</summary>
+    public event Action<string, bool>? TombolFisik;
+
+    /// <summary>Mode berganti atau NumDeck tidur/bangun.</summary>
+    public event Action? KeadaanBerubah;
+
+    /// <summary>Sebuah fungsi dijalankan (lapis, id tombol, aksi).</summary>
+    public event Action<Lapis, string, Aksi>? AksiDijalankan;
+
+    public Kait(Setelan setelan, Pelaksana pelaksana)
+    {
+        this.setelan = setelan;
+        this.pelaksana = pelaksana;
+    }
+
+    public void Mulai()
+    {
+        if (thread != null) return;
+        numLockNyala = Win32.NumLockNyala;
+        var siap = new ManualResetEventSlim();
+        Exception? galat = null;
+        thread = new Thread(() =>
+        {
+            try
+            {
+                idThread = Win32.GetCurrentThreadId();
+                proc = Proses;
+                kait = Win32.SetWindowsHookEx(Win32.WH_KEYBOARD_LL, proc, Win32.GetModuleHandle(null), 0);
+                if (kait == IntPtr.Zero) throw new InvalidOperationException("Tidak bisa memasang penangkap tombol (kode " + Marshal.GetLastWin32Error() + ")");
+            }
+            catch (Exception e)
+            {
+                galat = e;
+                siap.Set();
+                return;
+            }
+            siap.Set();
+            while (Win32.GetMessage(out var pesan, IntPtr.Zero, 0, 0) > 0)
+            {
+                // tidak ada jendela di thread ini; pesan hanya untuk membangunkan hook
+            }
+            Win32.UnhookWindowsHookEx(kait);
+            kait = IntPtr.Zero;
+        })
+        {
+            IsBackground = true,
+            Name = "NumDeck-kait",
+            Priority = ThreadPriority.AboveNormal,
+        };
+        thread.Start();
+        siap.Wait(5000);
+        if (galat != null) throw galat;
+    }
+
+    /// <summary>Samakan keadaan NumLock dengan Windows (dipanggil saat jendela NumDeck aktif).</summary>
+    public void SamakanNumLock()
+    {
+        bool kini = Win32.NumLockNyala;
+        if (kini == numLockNyala) return;
+        numLockNyala = kini;
+        KeadaanBerubah?.Invoke();
+    }
+
+    public void AturTidur(bool tidur)
+    {
+        if (Tidur == tidur) return;
+        Tidur = tidur;
+        LepasSemua();
+        KeadaanBerubah?.Invoke();
+    }
+
+    /// <summary>Ganti mode dari aplikasi (tray / tombol di jendela) — sama seperti mengetuk NumLock.</summary>
+    public void GantiMode() => pelaksana.KetukNumLock();
+
+    // ------------------------------------------------------------------ inti
+    private IntPtr Proses(int nCode, IntPtr wParam, IntPtr lParam)
+    {
+        if (nCode < 0) return Win32.CallNextHookEx(kait, nCode, wParam, lParam);
+        try
+        {
+            var k = Marshal.PtrToStructure<Win32.KBDLLHOOKSTRUCT>(lParam);
+            int pesan = (int)wParam;
+            bool turun = pesan == Win32.WM_KEYDOWN || pesan == Win32.WM_SYSKEYDOWN;
+            bool ext = (k.flags & Win32.LLKHF_EXTENDED) != 0;
+
+            if ((k.flags & Win32.LLKHF_INJECTED) != 0)
+            {
+                // tombol kiriman software (termasuk NumDeck sendiri): dibiarkan lewat.
+                // NumLock kiriman tetap diikuti supaya mode NumDeck sama dengan lampu.
+                if (k.vkCode == Win32.VK_NUMLOCK && turun)
+                {
+                    numLockNyala = !numLockNyala;
+                    Kabar(() => KeadaanBerubah?.Invoke());
+                }
+                return Win32.CallNextHookEx(kait, nCode, wParam, lParam);
+            }
+
+            if (Olah((int)k.vkCode, k.scanCode, ext, turun)) return 1;
+        }
+        catch
+        {
+            // jangan pernah sampai keyboard macet karena galat
+        }
+        return Win32.CallNextHookEx(kait, nCode, wParam, lParam);
+    }
+
+    /// <summary>true = tombol diblok (tidak sampai ke Windows).</summary>
+    private bool Olah(int vk, uint sc, bool ext, bool turun)
+    {
+        var perekam = Perekam;
+        if (perekam != null)
+        {
+            bool blok = perekam(vk, sc, ext, turun);
+            return blok;
+        }
+
+        if (vk == Win32.VK_NUMLOCK) return OlahNumLock(turun);
+
+        string? id = setelan.CariFisik(sc, ext);
+        if (id == null)
+        {
+            if (numLockDitahan && turun) adaTombolLain = true;   // NumLock + tombol biasa: jangan ganti mode
+            return false;
+        }
+
+        var idTombol = id;
+        Kabar(() => TombolFisik?.Invoke(idTombol, turun));
+        return OlahNumpad(id, turun);
+    }
+
+    private bool OlahNumLock(bool turun)
+    {
+        if (turun)
+        {
+            if (numLockDitahan) return true;              // ulang otomatis saat ditahan
+            numLockDitahan = true;
+            adaTombolLain = false;
+            waktuTekanNumLock = Environment.TickCount64;
+            Kabar(() => TombolFisik?.Invoke(Tombol.NumLock, true));
+            return true;
+        }
+
+        if (!numLockDitahan) return false;
+        numLockDitahan = false;
+        Kabar(() => TombolFisik?.Invoke(Tombol.NumLock, false));
+        if (adaTombolLain) return true;                   // dipakai sebagai "Alt": mode tetap
+
+        long lama = Environment.TickCount64 - waktuTekanNumLock;
+        if (lama >= 2000)
+        {
+            Tidur = !Tidur;
+            LepasSemua();
+            Kabar(() => KeadaanBerubah?.Invoke());
+        }
+        else
+        {
+            pelaksana.KetukNumLock();                     // lampu & mode berganti (diikuti lewat tombol kiriman)
+        }
+        return true;
+    }
+
+    private bool OlahNumpad(string id, bool turun)
+    {
+        if (!turun)
+        {
+            if (!ditekan.Remove(id, out var t)) return false;
+            if (t.VkPengganti != 0) pelaksana.Mentah(t.VkPengganti, false);
+            else if (t.Aksi != null) pelaksana.Lepas(t.Aksi);
+            return true;
+        }
+
+        // ditahan (ulang otomatis)
+        if (ditekan.TryGetValue(id, out var lama))
+        {
+            if (lama.VkPengganti != 0) pelaksana.Mentah(lama.VkPengganti, true);
+            else if (lama.Aksi != null) pelaksana.Ulang(lama.Aksi);
+            return true;
+        }
+
+        if (HanyaPilih)
+        {
+            if (numLockDitahan) adaTombolLain = true;
+            return true;
+        }
+
+        if (Tidur || ProgramDikecualikan()) return false;
+
+        Lapis lapis;
+        if (numLockDitahan)
+        {
+            adaTombolLain = true;
+            lapis = Lapis.Tahan;
+        }
+        else
+        {
+            lapis = numLockNyala ? Lapis.Mode2 : Lapis.Mode1;
+        }
+
+        var aksi = setelan.Ambil(lapis, id);
+        if (aksi == null)
+        {
+            // tombol belum diatur
+            if (lapis == Lapis.Tahan || setelan.TombolKosong == "mati")
+            {
+                ditekan[id] = new Tekanan(null, 0);
+                return true;
+            }
+            var vkAngka = Tombol.Info(id)?.VkAngka ?? 0;
+            if (vkAngka == 0) return false;               // / * − + Enter: biarkan apa adanya
+            ditekan[id] = new Tekanan(null, vkAngka);     // angka selalu angka, walau lampu NumLock mati
+            pelaksana.Mentah(vkAngka, true);
+            return true;
+        }
+
+        ditekan[id] = new Tekanan(aksi, 0);
+        pelaksana.Tekan(aksi);
+        var l = lapis;
+        Kabar(() => AksiDijalankan?.Invoke(l, id, aksi));
+        return true;
+    }
+
+    private void LepasSemua()
+    {
+        foreach (var t in ditekan.Values)
+        {
+            if (t.VkPengganti != 0) pelaksana.Mentah(t.VkPengganti, false);
+            else if (t.Aksi != null) pelaksana.Lepas(t.Aksi);
+        }
+        ditekan.Clear();
+    }
+
+    // ------------------------------------------------------------------ program "jangan disentuh"
+    private uint pidTerakhir;
+    private string namaTerakhir = "";
+
+    private bool ProgramDikecualikan()
+    {
+        if (setelan.Kecualikan.Count == 0) return false;
+        try
+        {
+            Win32.GetWindowThreadProcessId(Win32.GetForegroundWindow(), out uint pid);
+            if (pid == 0) return false;
+            if (pid != pidTerakhir)
+            {
+                using var p = Process.GetProcessById((int)pid);
+                namaTerakhir = p.ProcessName + ".exe";
+                pidTerakhir = pid;
+            }
+            return setelan.Dikecualikan(namaTerakhir);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Kejadian dikirim lewat antrean & thread sendiri (urutan tekan/lepas tetap benar),
+    /// supaya penangkap tombol tidak pernah menunggu tampilan.
+    /// </summary>
+    private readonly System.Collections.Concurrent.BlockingCollection<Action> antreKabar = new();
+    private Thread? threadKabar;
+
+    private void Kabar(Action a)
+    {
+        if (threadKabar == null)
+        {
+            threadKabar = new Thread(() =>
+            {
+                foreach (var x in antreKabar.GetConsumingEnumerable())
+                {
+                    try { x(); } catch { }
+                }
+            }) { IsBackground = true, Name = "NumDeck-kabar" };
+            threadKabar.Start();
+        }
+        if (!antreKabar.IsAddingCompleted) antreKabar.Add(a);
+    }
+
+    public void Dispose()
+    {
+        antreKabar.CompleteAdding();
+        if (idThread != 0) Win32.PostThreadMessage(idThread, Win32.WM_QUIT, IntPtr.Zero, IntPtr.Zero);
+        thread?.Join(1000);
+        thread = null;
+    }
+}
