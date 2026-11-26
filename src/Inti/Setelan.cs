@@ -51,6 +51,10 @@ public sealed class Setelan
     public int BatasWaktuMenu { get; set; }
     /// <summary>Penanda kecil di pojok layar selama berada di menu tambahan.</summary>
     public bool PenandaMenu { get; set; } = true;
+    /// <summary>Mixer: detik tanpa tekanan sebelum sasaran kembali ke Semua suara (0 = tidak).</summary>
+    public int BatasWaktuMixer { get; set; } = 10;
+    /// <summary>Mixer: besar langkah naik / turun (persen).</summary>
+    public int LangkahMixer { get; set; } = 5;
 
     /// <summary>Nama profil yang sedang dipakai (isinya = Mode1/Mode2/Tahan di atas).</summary>
     public string ProfilAktif { get; set; } = "Utama";
@@ -63,6 +67,10 @@ public sealed class Setelan
     public bool Osd { get; set; } = true;
     /// <summary>Tulisan kecil di pojok saat tombol ditekan (nama fungsinya) — membantu memastikan tombol bekerja.</summary>
     public bool OsdAksi { get; set; } = true;
+    /// <summary>Besar tulisan pojok layar: "kecil", "sedang", "besar".</summary>
+    public string UkuranOsd { get; set; } = "sedang";
+    /// <summary>Isi tulisan saat tombol ditekan: "lengkap" (ikon + nama) atau "ikon" (ikon saja).</summary>
+    public string GayaOsd { get; set; } = "lengkap";
     public bool MulaiBersamaWindows { get; set; } = true;
     /// <summary>Nama program (mis. "valorant.exe"): saat aktif di depan, NumDeck tidur.</summary>
     public List<string> Kecualikan { get; set; } = new();
@@ -274,6 +282,10 @@ public sealed class Setelan
             JumlahMenu = s.JumlahMenu;
             BatasWaktuMenu = s.BatasWaktuMenu;
             PenandaMenu = s.PenandaMenu;
+            BatasWaktuMixer = s.BatasWaktuMixer;
+            UkuranOsd = s.UkuranOsd;
+            GayaOsd = s.GayaOsd;
+            LangkahMixer = s.LangkahMixer;
         }
         Simpan();
     }
@@ -448,6 +460,10 @@ public sealed class Setelan
             JumlahMenu = b.JumlahMenu;
             BatasWaktuMenu = b.BatasWaktuMenu;
             PenandaMenu = b.PenandaMenu;
+            BatasWaktuMixer = b.BatasWaktuMixer;
+            UkuranOsd = b.UkuranOsd;
+            GayaOsd = b.GayaOsd;
+            LangkahMixer = b.LangkahMixer;
             TombolKosong = b.TombolKosong;
             Osd = b.Osd;
             Kecualikan = b.Kecualikan;

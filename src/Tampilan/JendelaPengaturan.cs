@@ -45,6 +45,33 @@ internal sealed class JendelaPengaturan : Form
         var osdAksi = Centang("Tampilkan nama fungsi di pojok layar saat tombol ditekan", setelan.OsdAksi);
         osdAksi.CheckedChanged += (_, _) => setelan.Ubah(s => s.OsdAksi = osdAksi.Checked);
         k.Controls.Add(osdAksi);
+        k.Controls.Add(Ket("Isi tulisan saat tombol ditekan:"));
+        var flowGaya = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 0, 0, 4) };
+        foreach (var (nilai, teks) in new[] { ("lengkap", "Ikon + nama"), ("ikon", "Ikon saja (lebih ringkas)") })
+        {
+            var rb = Pilih(teks, setelan.GayaOsd == nilai);
+            rb.Margin = new Padding(0, 0, 14, 0);
+            rb.CheckedChanged += (_, _) =>
+            {
+                if (rb.Checked) setelan.Ubah(s => s.GayaOsd = nilai);
+            };
+            flowGaya.Controls.Add(rb);
+        }
+        k.Controls.Add(flowGaya);
+        k.Controls.Add(Ket("Besar tulisan di pojok layar:"));
+        var flowUkuran = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 0, 0, 4) };
+        foreach (var (nilai, teks) in new[] { ("kecil", "Kecil"), ("sedang", "Sedang"), ("besar", "Besar") })
+        {
+            var rb = Pilih(teks, setelan.UkuranOsd == nilai);
+            rb.Margin = new Padding(0, 0, 14, 0);
+            rb.CheckedChanged += (_, _) =>
+            {
+                if (rb.Checked) setelan.Ubah(s => s.UkuranOsd = nilai);
+            };
+            flowUkuran.Controls.Add(rb);
+        }
+        k.Controls.Add(flowUkuran);
+        k.Controls.Add(Ket("Tombol tertentu bisa dibuat diam: centang \"🔕 Tanpa notif\" di bawah pengaturan tombolnya (cocok untuk tombol volume)."));
 
         k.Controls.Add(Ket("Tombol numpad yang belum diatur:"));
         var angka = Pilih("Tetap jadi angka biasa (walau lampu NumLock mati)", setelan.TombolKosong != "mati");
@@ -90,6 +117,36 @@ internal sealed class JendelaPengaturan : Form
         var penanda = Centang("Tampilkan penanda menu di pojok layar selama berada di Menu 3–5", setelan.PenandaMenu);
         penanda.CheckedChanged += (_, _) => setelan.Ubah(s => s.PenandaMenu = penanda.Checked);
         k.Controls.Add(penanda);
+
+        // ---------------- mixer
+        k.Controls.Add(Judul("Volume per aplikasi (mixer)"));
+        k.Controls.Add(Ket("Untuk tombol berfungsi \"🎚 Volume per aplikasi\". Setelah memilih aplikasi dengan tombol Ganti aplikasi, " +
+                           "sasaran kembali ke Semua suara kalau tidak ada tombol mixer ditekan selama:"));
+        var flowMixer = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 0, 0, 4) };
+        foreach (var (d, teks) in new[] { (0, "Tidak"), (5, "5 detik"), (10, "10 detik"), (20, "20 detik"), (30, "30 detik"), (60, "1 menit") })
+        {
+            var rb = Pilih(teks, setelan.BatasWaktuMixer == d);
+            rb.Margin = new Padding(0, 0, 14, 0);
+            rb.CheckedChanged += (_, _) =>
+            {
+                if (rb.Checked) setelan.Ubah(s => s.BatasWaktuMixer = d);
+            };
+            flowMixer.Controls.Add(rb);
+        }
+        k.Controls.Add(flowMixer);
+        k.Controls.Add(Ket("Besar langkah tiap tekan Vol + / Vol −:"));
+        var flowLangkah = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 0, 0, 4) };
+        foreach (var n in new[] { 2, 5, 10 })
+        {
+            var rb = Pilih(n + "%", setelan.LangkahMixer == n);
+            rb.Margin = new Padding(0, 0, 14, 0);
+            rb.CheckedChanged += (_, _) =>
+            {
+                if (rb.Checked) setelan.Ubah(s => s.LangkahMixer = n);
+            };
+            flowLangkah.Controls.Add(rb);
+        }
+        k.Controls.Add(flowLangkah);
 
         // ---------------- jangan disentuh
         k.Controls.Add(Judul("Program \"jangan disentuh\""));

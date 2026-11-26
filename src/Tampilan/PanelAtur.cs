@@ -10,7 +10,7 @@ namespace NumDeck.Tampilan;
 /// </summary>
 internal sealed class PanelAtur : Panel
 {
-    private enum Pilihan { Folder, Aplikasi, Website, Tombol, Shortcut, Media, Teks, KunciPc }
+    private enum Pilihan { Folder, Aplikasi, Website, Tombol, Shortcut, Media, Mixer, Teks, KunciPc }
 
     private static readonly (Pilihan P, string Teks)[] DaftarJenis =
     {
@@ -20,6 +20,7 @@ internal sealed class PanelAtur : Panel
         (Pilihan.Tombol, "👻 Tombol tambahan"),
         (Pilihan.Shortcut, "⌨ Shortcut"),
         (Pilihan.Media, "🎵 Media / musik"),
+        (Pilihan.Mixer, "🎚 Volume per aplikasi"),
         (Pilihan.Teks, "✏ Ketik teks"),
         (Pilihan.KunciPc, "🔒 Kunci PC"),
     };
@@ -43,6 +44,7 @@ internal sealed class PanelAtur : Panel
     private readonly Panel panelDetail;
     private readonly Label lblPesan;
     private readonly Button btnCoba, btnKosongkan, btnSimpan;
+    private readonly CheckBox chkDiam;
     private readonly Label lblKosong;
     private readonly TableLayoutPanel isi;
 
@@ -132,6 +134,16 @@ internal sealed class PanelAtur : Panel
         barisTombol.Controls.Add(btnSimpan);
         barisTombol.Controls.Add(btnKosongkan);
         barisTombol.Controls.Add(btnCoba);
+        chkDiam = new CheckBox
+        {
+            Text = "🔕 Tanpa notif", AutoSize = true, Font = Tema.HurufKecil, ForeColor = Tema.TeksRedup, Margin = new Padding(0, 9, 10, 0),
+        };
+        new ToolTip().SetToolTip(chkDiam, "Jangan tampilkan tulisan di pojok layar saat tombol ini ditekan (mis. tombol volume yang sering ditekan).");
+        chkDiam.CheckedChanged += (_, _) =>
+        {
+            if (!memuat) draf.TanpaNotif = chkDiam.Checked;
+        };
+        barisTombol.Controls.Add(chkDiam);
         isi.Controls.Add(barisTombol, 0, 6);
 
         Controls.Add(isi);
@@ -157,6 +169,9 @@ internal sealed class PanelAtur : Panel
         draf = ada?.Salin() ?? new Aksi();
         txtNama.Text = draf.Nama;
         namaOtomatis = draf.Nama;
+        memuat = true;
+        chkDiam.Checked = draf.TanpaNotif;
+        memuat = false;
         PerbaruiIkon();
         btnKosongkan.Enabled = ada != null;
 
@@ -167,6 +182,7 @@ internal sealed class PanelAtur : Panel
             JenisAksi.Tombol => Pilihan.Tombol,
             JenisAksi.Shortcut => Pilihan.Shortcut,
             JenisAksi.Media => Pilihan.Media,
+            JenisAksi.Mixer => Pilihan.Mixer,
             JenisAksi.Teks => Pilihan.Teks,
             JenisAksi.KunciPc => Pilihan.KunciPc,
             _ => null,
@@ -210,7 +226,7 @@ internal sealed class PanelAtur : Panel
             // jenis diganti: mulai dari kosong (nama & ikon pilihan pengguna dipertahankan)
             var nama = txtNama.Text;
             var ikon = draf.Ikon;
-            draf = new Aksi { Nama = nama, Ikon = ikon };
+            draf = new Aksi { Nama = nama, Ikon = ikon, TanpaNotif = chkDiam.Checked };
             if (p == Pilihan.KunciPc) UsulNama("Kunci PC");
         }
         draf.Jenis = p switch
@@ -220,6 +236,7 @@ internal sealed class PanelAtur : Panel
             Pilihan.Tombol => JenisAksi.Tombol,
             Pilihan.Shortcut => JenisAksi.Shortcut,
             Pilihan.Media => JenisAksi.Media,
+            Pilihan.Mixer => JenisAksi.Mixer,
             Pilihan.Teks => JenisAksi.Teks,
             _ => JenisAksi.KunciPc,
         };
@@ -233,6 +250,7 @@ internal sealed class PanelAtur : Panel
             Pilihan.Tombol => DetailTombol(),
             Pilihan.Shortcut => DetailShortcut(),
             Pilihan.Media => DetailMedia(),
+            Pilihan.Mixer => DetailMixer(),
             Pilihan.Teks => DetailTeks(),
             _ => Keterangan("Tombol ini mengunci PC (sama seperti Win + L). Buka lagi dengan PIN / kata sandi Windows."),
         };
@@ -546,6 +564,29 @@ internal sealed class PanelAtur : Panel
         return k;
     }
 
+    private Control DetailMixer()
+    {
+        var k = Kolom();
+        k.Controls.Add(Keterangan("Atur volume tiap aplikasi (Edge, Steam, game, Ruang Putar, …) seperti Volume mixer Windows. " +
+                                  "Tombol \"Ganti aplikasi\" memilih sasarannya: Semua suara → aplikasi 1 → aplikasi 2 → … " +
+                                  "Tombol naik / turun / bisu lalu mengubah aplikasi yang terpilih (nama & volumenya muncul di pojok layar). " +
+                                  "Kalau tidak disentuh beberapa detik, sasaran kembali ke Semua suara (atur di Pengaturan)."));
+        foreach (var m in Mixer.Pilihan)
+        {
+            var rb = new RadioButton { Text = $"{m.Ikon}  {m.Nama}", AutoSize = true, Font = Tema.Huruf, ForeColor = Tema.Teks, Checked = draf.Nilai == m.Nilai, Margin = new Padding(0, 2, 0, 2) };
+            rb.CheckedChanged += (_, _) =>
+            {
+                if (!rb.Checked) return;
+                draf.Nilai = m.Nilai;
+                UsulNama(m.Pendek);
+                PerbaruiIkon();
+            };
+            k.Controls.Add(rb);
+        }
+        k.Controls.Add(Keterangan("Saran susunan: satu tombol \"Ganti aplikasi\", lalu Vol +, Vol −, dan Bisu di dekatnya. Vol + / Vol − bisa ditahan."));
+        return k;
+    }
+
     private Control DetailTeks()
     {
         var k = Kolom();
@@ -798,6 +839,8 @@ internal sealed class PanelAtur : Panel
                 return "Rekam kombinasinya dulu.";
             case JenisAksi.Media when draf.Vk == 0:
                 return "Pilih fungsi medianya dulu.";
+            case JenisAksi.Mixer when string.IsNullOrEmpty(draf.Nilai):
+                return "Pilih fungsi mixernya dulu.";
             case JenisAksi.Teks when string.IsNullOrEmpty(draf.Nilai):
                 return "Isi teksnya dulu.";
         }

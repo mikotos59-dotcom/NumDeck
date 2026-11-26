@@ -290,10 +290,36 @@ internal sealed class JendelaKenali : Form
     }
 }
 
-/// <summary>Tulisan kecil di pojok layar saat mode berganti (tidak mencuri fokus).</summary>
+/// <summary>
+/// Tulisan kecil di pojok kanan bawah: ikon (emoji atau ikon asli aplikasi) + teks.
+/// Ukurannya pas dengan isinya; besarnya bisa dipilih (kecil / sedang / besar).
+/// Teks kosong = hanya ikon (kotak kecil).
+/// </summary>
 internal sealed class Osd : Form
 {
+    /// <summary>"kecil", "sedang", atau "besar" (dibaca dari pengaturan).</summary>
+    public static string Ukuran { get; set; } = "sedang";
+
+    internal static float Skala => Ukuran switch { "kecil" => 0.8f, "besar" => 1.25f, _ => 1f };
+
+    private static readonly Dictionary<float, Font> hurufCache = new();
+
+    internal static Font HurufOsd(float tambah = 0)
+    {
+        float pt = 10.5f * Skala + tambah;
+        lock (hurufCache)
+        {
+            if (!hurufCache.TryGetValue(pt, out var f))
+            {
+                f = new Font("Segoe UI Semibold", pt);
+                hurufCache[pt] = f;
+            }
+            return f;
+        }
+    }
+
     private readonly System.Windows.Forms.Timer jam = new() { Interval = 1300 };
+    private string ikon = "";
     private string teks = "";
     private Color warna = Tema.Aksen;
 
@@ -304,7 +330,7 @@ internal sealed class Osd : Form
         TopMost = true;
         StartPosition = FormStartPosition.Manual;
         BackColor = Tema.Panel;
-        Size = new Size(300, 56);
+        Size = new Size(120, 36);
         Opacity = 0.94;
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
         jam.Tick += (_, _) =>
@@ -326,18 +352,32 @@ internal sealed class Osd : Form
         }
     }
 
-    public void Tampil(string isi, Color w, int lama = 1300)
+    private float Dpi => DeviceDpi / 96f;
+
+    /// <summary>Teks biasa (boleh diawali emoji).</summary>
+    public void Tampil(string isi, Color w, int lama = 1300) => Tampil("", isi, w, lama);
+
+    /// <summary>Ikon + teks. Teks kosong = hanya ikon.</summary>
+    public void Tampil(string gambar, string isi, Color w, int lama)
     {
         jam.Interval = lama;
+        ikon = gambar;
         teks = isi;
         warna = w;
         var layar = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 720);
-        using (var g = CreateGraphics())
-        {
-            var ukuran = g.MeasureString(isi, Tema.HurufJudul);
-            Width = Math.Max(220, (int)ukuran.Width + 70);
-        }
-        Location = new Point(layar.Right - Width - 24, layar.Bottom - Height - 24);
+        var huruf = HurufOsd();
+        int tinggiHuruf = TextRenderer.MeasureText("Ag", huruf).Height;
+        int pad = (int)(8 * Dpi * Skala);
+        int garis = (int)Math.Ceiling(4 * Dpi);
+        int sisiIkon = ikon.Length > 0 ? (int)(tinggiHuruf * 1.35f) : 0;
+        int lebarTeks = teks.Length > 0 ? TextRenderer.MeasureText(teks, huruf, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width : 0;
+        int jarak = sisiIkon > 0 && lebarTeks > 0 ? pad : 0;
+        int tinggi = Math.Max(sisiIkon, tinggiHuruf) + pad * 2;
+        int lebar = garis + pad + sisiIkon + jarak + lebarTeks + pad + (sisiIkon > 0 && lebarTeks == 0 ? 0 : 2);
+        int maks = layar.Width / 2;
+        Size = new Size(Math.Min(maks, Math.Max(lebar, tinggi)), tinggi);
+        int tepi = (int)(16 * Dpi);
+        Location = new Point(layar.Right - Width - tepi, layar.Bottom - Height - tepi);
         Invalidate();
         if (!Visible) Show();
         jam.Stop();
@@ -349,11 +389,23 @@ internal sealed class Osd : Form
         var g = e.Graphics;
         g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         g.Clear(Tema.Panel);
-        using (var pena = new Pen(warna, 2)) g.DrawRectangle(pena, 1, 1, Width - 3, Height - 3);
-        using (var b = new SolidBrush(warna)) g.FillEllipse(b, 18, Height / 2 - 7, 14, 14);
-        using var t = new SolidBrush(Tema.Teks);
-        using var fmt = new StringFormat { LineAlignment = StringAlignment.Center };
-        g.DrawString(teks, Tema.HurufJudul, t, new RectangleF(44, 0, Width - 50, Height), fmt);
+        int garis = (int)Math.Ceiling(4 * Dpi);
+        using (var pena = new Pen(Color.FromArgb(120, warna), 1)) g.DrawRectangle(pena, 0, 0, Width - 1, Height - 1);
+        using (var b = new SolidBrush(warna)) g.FillRectangle(b, 0, 0, garis, Height);
+        var huruf = HurufOsd();
+        int tinggiHuruf = TextRenderer.MeasureText("Ag", huruf).Height;
+        int pad = (int)(8 * Dpi * Skala);
+        int x = garis + pad;
+        if (ikon.Length > 0)
+        {
+            int sisi = (int)(tinggiHuruf * 1.35f);
+            if (teks.Length == 0) x = garis + (Width - garis - sisi) / 2;
+            GambarIkon.Gambar(g, ikon, new RectangleF(x, (Height - sisi) / 2f, sisi, sisi), Tema.Teks);
+            x += sisi + pad;
+        }
+        if (teks.Length > 0)
+            TextRenderer.DrawText(g, teks, huruf, new Rectangle(x, 0, Width - x - pad / 2, Height), Tema.Teks,
+                TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
     }
 
     protected override void Dispose(bool disposing)
@@ -363,7 +415,7 @@ internal sealed class Osd : Form
     }
 }
 
-/// <summary>Penanda kecil yang tetap tampil di pojok layar selama berada di menu tambahan (Menu 3–5).</summary>
+/// <summary>Penanda kecil yang tetap tampil di pojok layar selama berada di menu tambahan (Menu 3–5) atau memilih aplikasi di mixer.</summary>
 internal sealed class Penanda : Form
 {
     private string teks = "";
@@ -376,7 +428,7 @@ internal sealed class Penanda : Form
         TopMost = true;
         StartPosition = FormStartPosition.Manual;
         BackColor = Tema.Panel;
-        Size = new Size(240, 40);
+        Size = new Size(160, 30);
         Opacity = 0.92;
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
     }
@@ -393,6 +445,8 @@ internal sealed class Penanda : Form
         }
     }
 
+    private float Dpi => DeviceDpi / 96f;
+
     /// <summary>Tampilkan / perbarui. sisaDetik &lt; 0 = tanpa hitung mundur.</summary>
     public void Atur(string isi, int sisaDetik)
     {
@@ -401,13 +455,18 @@ internal sealed class Penanda : Form
         teks = isi;
         sisa = s;
         var layar = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 720);
-        using (var g = CreateGraphics())
-        {
-            var u = g.MeasureString(teks + "   " + sisa, Tema.HurufTebal);
-            Width = Math.Max(170, (int)u.Width + 50);
-        }
-        // di atas tulisan pergantian mode (Osd)
-        Location = new Point(layar.Right - Width - 24, layar.Bottom - Height - 24 - 64);
+        var huruf = Osd.HurufOsd(-1f);
+        var kecil = Osd.HurufOsd(-2f);
+        int pad = (int)(7 * Dpi * Osd.Skala);
+        int garis = (int)Math.Ceiling(4 * Dpi);
+        var u = TextRenderer.MeasureText(teks, huruf, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+        int lebarSisa = sisa.Length > 0 ? TextRenderer.MeasureText(sisa, kecil, Size.Empty, TextFormatFlags.NoPadding).Width + pad : 0;
+        int tinggi = u.Height + pad * 2;
+        Size = new Size(Math.Min(layar.Width / 2, garis + pad + u.Width + pad + lebarSisa + 2), tinggi);
+        int tepi = (int)(16 * Dpi);
+        // di atas tulisan Osd (perkiraan tinggi Osd + jarak)
+        int tinggiOsd = (int)(TextRenderer.MeasureText("Ag", Osd.HurufOsd()).Height * 1.35f) + (int)(8 * Dpi * Osd.Skala) * 2;
+        Location = new Point(layar.Right - Width - tepi, layar.Bottom - Height - tepi - tinggiOsd - (int)(6 * Dpi));
         Invalidate();
         if (!Visible) Show();
     }
@@ -415,15 +474,14 @@ internal sealed class Penanda : Form
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         g.Clear(Tema.Panel);
-        using (var pena = new Pen(Tema.Ungu, 2)) g.DrawRectangle(pena, 1, 1, Width - 3, Height - 3);
-        using (var b = new SolidBrush(Tema.Ungu)) g.FillRectangle(b, 0, 0, 6, Height);
-        using var t = new SolidBrush(Tema.Teks);
-        using var r = new SolidBrush(Tema.TeksRedup);
-        using var fmt = new StringFormat { LineAlignment = StringAlignment.Center };
-        using var kanan = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Far };
-        g.DrawString(teks, Tema.HurufTebal, t, new RectangleF(16, 0, Width - 20, Height), fmt);
-        if (sisa.Length > 0) g.DrawString(sisa, Tema.HurufKecil, r, new RectangleF(0, 0, Width - 10, Height), kanan);
+        int garis = (int)Math.Ceiling(4 * Dpi);
+        int pad = (int)(7 * Dpi * Osd.Skala);
+        using (var pena = new Pen(Color.FromArgb(120, Tema.Ungu), 1)) g.DrawRectangle(pena, 0, 0, Width - 1, Height - 1);
+        using (var b = new SolidBrush(Tema.Ungu)) g.FillRectangle(b, 0, 0, garis, Height);
+        var rata = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
+        TextRenderer.DrawText(g, teks, Osd.HurufOsd(-1f), new Rectangle(garis + pad, 0, Width - garis - pad, Height), Tema.Teks, rata | TextFormatFlags.EndEllipsis);
+        if (sisa.Length > 0)
+            TextRenderer.DrawText(g, sisa, Osd.HurufOsd(-2f), new Rectangle(0, 0, Width - pad, Height), Tema.TeksRedup, rata | TextFormatFlags.Right);
     }
 }

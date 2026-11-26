@@ -105,12 +105,26 @@ internal sealed class AplikasiNumDeck : ApplicationContext
         kait.KeadaanBerubah += () => Jalankan(KeadaanBerubah);
         kait.AksiDijalankan += (lapis, id, aksi) =>
         {
-            if (!setelan.OsdAksi) return;
-            var ikon = aksi.IkonOtomatis();
-            if (ikon.StartsWith("app:") || ikon.StartsWith("file:")) ikon = "▶";
+            // mixer punya tulisannya sendiri; tombol "tanpa notif" diam
+            if (!setelan.OsdAksi || aksi.Jenis == JenisAksi.Mixer || aksi.TanpaNotif) return;
+            var ikon = aksi.IkonOtomatis();          // "app:..." = ikon asli aplikasinya
+            if (ikon.Length == 0) ikon = "▶";
             var nama = string.IsNullOrWhiteSpace(aksi.Nama) ? aksi.Keterangan() : aksi.Nama;
-            Jalankan(() => osd.Tampil($"{ikon}  {nama}", lapis == Lapis.Tahan ? Tema.Kuning : lapis == Lapis.Mode2 ? Tema.Hijau : Tema.Aksen, 900));
+            var teks = setelan.GayaOsd == "ikon" ? "" : nama;
+            Jalankan(() =>
+            {
+                Osd.Ukuran = setelan.UkuranOsd;
+                osd.Tampil(ikon, teks, lapis == Lapis.Tahan ? Tema.Kuning : lapis == Lapis.Mode2 ? Tema.Hijau : Tema.Aksen, 900);
+            });
         };
+        Mixer.BatasDetik = setelan.BatasWaktuMixer;
+        Mixer.Langkah = setelan.LangkahMixer;
+        Osd.Ukuran = setelan.UkuranOsd;
+        Mixer.Kabar += (ikon, teks, pendek) => Jalankan(() =>
+        {
+            Osd.Ukuran = setelan.UkuranOsd;
+            osd.Tampil(ikon, setelan.GayaOsd == "ikon" ? pendek : teks, Tema.Ungu, 2200);
+        });
         PerbaruiBaki();
 
         // jendela lain minta NumDeck ditampilkan (aplikasi dibuka dua kali)
@@ -156,9 +170,15 @@ internal sealed class AplikasiNumDeck : ApplicationContext
         jamMenu.Tick += (_, _) =>
         {
             kait.CekMenu();
+            Osd.Ukuran = setelan.UkuranOsd;
+            Mixer.BatasDetik = setelan.BatasWaktuMixer;
+            Mixer.Langkah = setelan.LangkahMixer;
+            if (Mixer.CekWaktu()) osd.Tampil("🔈", setelan.GayaOsd == "ikon" ? "Semua" : "Kembali ke Semua suara", Tema.Ungu, 1500);
             var m = kait.MenuAktif;
             if (m != null && setelan.PenandaMenu && !kait.Tidur)
                 penanda.Atur($"📂 {setelan.NamaLapis(m.Value)}", kait.SisaDetikMenu);
+            else if (Mixer.SedangPilihAplikasi && !kait.Tidur)
+                penanda.Atur($"🎚 {Mixer.NamaSasaran}", Mixer.SisaDetik);
             else if (penanda.Visible)
                 penanda.Hide();
         };

@@ -35,6 +35,7 @@ Jadi satu numpad bisa berisi ± **80 fungsi**. Enter, +, −, dan tombol lain di
 - 👻 **Tombol tambahan** F13–F24 ("tombol hantu") — aman untuk shortcut Discord, OBS, game
 - ⌨ **Shortcut** (mis. Win + Shift + S) dengan perekam kombinasi
 - 🎵 **Media**: putar/jeda, lagu berikutnya/sebelumnya, volume, mute — tanpa perlu Fn
+- 🎚 **Volume per aplikasi**: pilih Edge / Steam / game / Ruang Putar dengan tombol "Ganti aplikasi", lalu naik/turun/bisu khusus aplikasi itu; kembali otomatis ke Semua suara
 - ✏ **Ketik teks**, 🔒 **Kunci PC**
 - 🔍 **Kenali keyboard & cek tombol rusak** saat pertama dipakai
 - 🎮 Daftar **program "jangan disentuh"** — NumDeck diam otomatis saat game tertentu aktif

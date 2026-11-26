@@ -21,6 +21,8 @@ public enum JenisAksi
     Teks,
     /// <summary>Kunci PC (Win+L).</summary>
     KunciPc,
+    /// <summary>Volume per aplikasi (Nilai: ganti / ganti-balik / naik / turun / bisu / semua).</summary>
+    Mixer,
 }
 
 /// <summary>Fungsi satu tombol.</summary>
@@ -43,10 +45,12 @@ public sealed class Aksi
     /// atau "baru" (selalu buka jendela baru).
     /// </summary>
     public string Perilaku { get; set; } = "";
+    /// <summary>Jangan tampilkan tulisan di pojok layar saat tombol ini ditekan.</summary>
+    public bool TanpaNotif { get; set; }
 
     public Aksi Salin() => new()
     {
-        Jenis = Jenis, Nama = Nama, Ikon = Ikon, Nilai = Nilai, Vk = Vk, Ext = Ext, Pengubah = new List<int>(Pengubah), Perilaku = Perilaku,
+        Jenis = Jenis, Nama = Nama, Ikon = Ikon, Nilai = Nilai, Vk = Vk, Ext = Ext, Pengubah = new List<int>(Pengubah), Perilaku = Perilaku, TanpaNotif = TanpaNotif,
     };
 
     internal static bool AlamatWebPublik(string s) => AlamatWeb(s);
@@ -135,6 +139,8 @@ public sealed class Aksi
                 return "✏";
             case JenisAksi.KunciPc:
                 return "🔒";
+            case JenisAksi.Mixer:
+                return NumDeck.Inti.Mixer.Pilihan.FirstOrDefault(m => m.Nilai == Nilai).Ikon ?? "🎚";
             default:
                 return "";
         }
@@ -155,6 +161,7 @@ public sealed class Aksi
             JenisAksi.Media => Katalog.Media.FirstOrDefault(m => m.Vk == Vk)?.Nama ?? "Tombol media",
             JenisAksi.Teks => "Ketik: " + (Nilai.Length > 30 ? Nilai[..30] + "…" : Nilai),
             JenisAksi.KunciPc => "Kunci PC",
+            JenisAksi.Mixer => "Mixer: " + (NumDeck.Inti.Mixer.Pilihan.FirstOrDefault(m => m.Nilai == Nilai).Nama ?? Nilai),
             _ => "",
         };
     }
@@ -367,6 +374,8 @@ public sealed class Pelaksana : IDisposable
     public void Ulang(Aksi a)
     {
         if (a.Jenis == JenisAksi.Tombol) Masuk(() => KirimTombol(a.Vk, a.Ext || Katalog.PerluExt(a.Vk), true));
+        else if (a.Jenis == JenisAksi.Mixer && a.Nilai is NumDeck.Inti.Mixer.Naik or NumDeck.Inti.Mixer.Turun)
+            Masuk(() => NumDeck.Inti.Mixer.Jalankan(a.Nilai, a.TanpaNotif));   // ditahan = terus naik / turun
     }
 
     /// <summary>Kirim satu tombol mentah (dipakai untuk "tombol kosong = angka biasa").</summary>
@@ -425,6 +434,9 @@ public sealed class Pelaksana : IDisposable
                 break;
             case JenisAksi.KunciPc:
                 Win32.LockWorkStation();
+                break;
+            case JenisAksi.Mixer:
+                NumDeck.Inti.Mixer.Jalankan(a.Nilai, a.TanpaNotif);
                 break;
         }
     }
