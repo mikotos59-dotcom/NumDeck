@@ -280,8 +280,8 @@ internal sealed class PapanNumpad : Control
             }
             g.DrawString(label, Tema.HurufKecil, redup, r.X + 7, r.Y + 5);
             bool kembali = tujuan == lapis;
-            var nama = kembali ? "↩ Kembali" : "↪ " + setelan.NamaLapis(tujuan);
-            g.DrawString(nama, Tema.HurufTebal, terang, new RectangleF(r.X + 4, r.Y + 14, r.Width - 8, r.Height - 18), fmtTengah);
+            var namaMenu = kembali ? "↩ Kembali" : "↪ " + setelan.NamaLapis(tujuan);
+            g.DrawString(namaMenu, Tema.HurufTebal, terang, new RectangleF(r.X + 4, r.Y + 14, r.Width - 8, r.Height - 18), fmtTengah);
             return;
         }
         if (Mode != Gaya.Atur || aksi == null)
