@@ -43,9 +43,200 @@ internal static class Jendela
                 p.Dispose();
             }
         }
-        if (pid.Count == 0) return false;
-        return Alih(JendelaProses(pid), perilaku);
+        if (pid.Count > 0 && Alih(JendelaProses(pid), perilaku)) return true;
+        // aplikasi "peluncur" (mis. calc.exe membuka Kalkulator Store di proses lain): pakai tanda yang dipelajari
+        var tanda = TandaUntuk(target);
+        if (tanda == null) return false;
+        return Alih(JendelaDenganTanda(tanda), perilaku);
     }
+
+    // ------------------------------------------------------------------ aplikasi peluncur / Store
+    // Beberapa exe hanya "peluncur": calc.exe, notepad.exe & mspaint.exe di Windows 11, aplikasi Store, launcher game…
+    // Jendela yang muncul milik proses lain, jadi dicari lewat "tanda":
+    //   "aumid:<id>" = ID aplikasi Windows (dipakai taskbar untuk mengelompokkan ikon), atau
+    //   "exe:<nama>" = nama proses jendela yang muncul.
+    // Tanda dipelajari sekali setelah tombol membuka aplikasinya, lalu disimpan.
+
+    private static readonly Dictionary<string, string> bawaanTanda = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["calc.exe"] = "aumid:Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
+        ["notepad.exe"] = "aumid:Microsoft.WindowsNotepad_8wekyb3d8bbwe!App",
+        ["mspaint.exe"] = "aumid:Microsoft.Paint_8wekyb3d8bbwe!App",
+        ["snippingtool.exe"] = "aumid:Microsoft.ScreenSketch_8wekyb3d8bbwe!App",
+    };
+
+    private static Dictionary<string, string>? tandaTersimpan;
+    private static readonly object kunciTanda = new();
+    private static string FileTanda => Path.Combine(Setelan.FolderData, "jendela.json");
+
+    private static string KunciTarget(string target) => Environment.ExpandEnvironmentVariables(target.Trim().Trim('"')).ToLowerInvariant();
+
+    private static Dictionary<string, string> Tersimpan()
+    {
+        if (tandaTersimpan != null) return tandaTersimpan;
+        try
+        {
+            if (File.Exists(FileTanda))
+                tandaTersimpan = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(FileTanda));
+        }
+        catch
+        {
+            // file rusak: mulai baru
+        }
+        return tandaTersimpan ??= new Dictionary<string, string>();
+    }
+
+    private static string? TandaUntuk(string target)
+    {
+        lock (kunciTanda)
+        {
+            if (Tersimpan().TryGetValue(KunciTarget(target), out var t)) return t;
+        }
+        var exe = CariExe(target);
+        if (exe != null && bawaanTanda.TryGetValue(Path.GetFileName(exe), out var b)) return b;
+        return null;
+    }
+
+    private static List<IntPtr> JendelaDenganTanda(string tanda)
+    {
+        if (tanda.StartsWith("exe:"))
+        {
+            var pid = new HashSet<uint>();
+            foreach (var p in Process.GetProcessesByName(tanda[4..]))
+            {
+                pid.Add((uint)p.Id);
+                p.Dispose();
+            }
+            return pid.Count == 0 ? new List<IntPtr>() : JendelaProses(pid);
+        }
+        return SemuaJendela().Where(h => string.Equals(TandaJendela(h), tanda, StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
+    /// <summary>Tanda sebuah jendela: ID aplikasi kalau ada, kalau tidak nama prosesnya.</summary>
+    private static string? TandaJendela(IntPtr h)
+    {
+        var aumid = IdAplikasi(h);
+        if (!string.IsNullOrEmpty(aumid)) return "aumid:" + aumid;
+        GetWindowThreadProcessId(h, out uint pid);
+        try
+        {
+            using var p = Process.GetProcessById((int)pid);
+            return "exe:" + p.ProcessName;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Dipanggil setelah tombol membuka aplikasi: tunggu jendela barunya muncul di depan (maks 6 detik),
+    /// lalu ingat tandanya kalau ternyata milik proses lain (exe-nya hanya peluncur).
+    /// </summary>
+    public static void PelajariSetelahBuka(string target)
+    {
+        var exe = CariExe(target);
+        if (exe == null) return;
+        var namaExe = Path.GetFileNameWithoutExtension(exe);
+        var awal = Akar(GetForegroundWindow());
+        Task.Run(async () =>
+        {
+            for (int i = 0; i < 30; i++)
+            {
+                await Task.Delay(200);
+                var h = Akar(GetForegroundWindow());
+                if (h == IntPtr.Zero || h == awal || !JendelaBiasa(h)) continue;
+                GetWindowThreadProcessId(h, out uint pid);
+                if (pid == (uint)Environment.ProcessId) continue;
+                string? namaProses = null;
+                try
+                {
+                    using var p = Process.GetProcessById((int)pid);
+                    namaProses = p.ProcessName;
+                }
+                catch
+                {
+                    // abaikan
+                }
+                // jendela milik exe itu sendiri: tidak perlu diingat (cara biasa sudah bisa)
+                if (string.Equals(namaProses, namaExe, StringComparison.OrdinalIgnoreCase)) return;
+                var tanda = TandaJendela(h);
+                if (tanda == null) return;
+                lock (kunciTanda)
+                {
+                    Tersimpan()[KunciTarget(target)] = tanda;
+                    try
+                    {
+                        Directory.CreateDirectory(Setelan.FolderData);
+                        File.WriteAllText(FileTanda, System.Text.Json.JsonSerializer.Serialize(Tersimpan()));
+                    }
+                    catch
+                    {
+                        // tidak apa-apa
+                    }
+                }
+                return;
+            }
+        });
+    }
+
+    /// <summary>ID aplikasi (AppUserModelID) sebuah jendela; aplikasi Store selalu punya.</summary>
+    private static string? IdAplikasi(IntPtr h)
+    {
+        IPropertyStore? toko = null;
+        try
+        {
+            var iid = typeof(IPropertyStore).GUID;
+            if (SHGetPropertyStoreForWindow(h, ref iid, out toko) != 0 || toko == null) return null;
+            var kunci = new PropertyKey { Fmtid = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), Pid = 5 };
+            var nilai = new PropVariant();
+            if (toko.GetValue(ref kunci, ref nilai) != 0) return null;
+            try
+            {
+                return nilai.Vt == 31 && nilai.Isi != IntPtr.Zero ? Marshal.PtrToStringUni(nilai.Isi) : null;   // 31 = VT_LPWSTR
+            }
+            finally
+            {
+                PropVariantClear(ref nilai);
+            }
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            if (toko != null) Marshal.ReleaseComObject(toko);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PropertyKey
+    {
+        public Guid Fmtid;
+        public uint Pid;
+    }
+
+    [StructLayout(LayoutKind.Explicit, Size = 24)]
+    private struct PropVariant
+    {
+        [FieldOffset(0)] public ushort Vt;
+        [FieldOffset(8)] public IntPtr Isi;
+    }
+
+    [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IPropertyStore
+    {
+        [PreserveSig] int GetCount(out uint count);
+        [PreserveSig] int GetAt(uint index, out PropertyKey key);
+        [PreserveSig] int GetValue(ref PropertyKey key, ref PropVariant value);
+    }
+
+    [DllImport("shell32.dll")]
+    private static extern int SHGetPropertyStoreForWindow(IntPtr hwnd, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IPropertyStore? store);
+
+    [DllImport("ole32.dll")]
+    private static extern int PropVariantClear(ref PropVariant pvar);
 
     /// <summary>Jalur exe dari target (.exe langsung, pintasan .lnk, atau nama seperti "calc.exe"). null = tidak diketahui.</summary>
     private static string? CariExe(string target)

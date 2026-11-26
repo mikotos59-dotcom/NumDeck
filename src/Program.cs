@@ -126,6 +126,7 @@ internal sealed class AplikasiNumDeck : ApplicationContext
             osd.Tampil(ikon, setelan.GayaOsd == "ikon" ? pendek : teks, Tema.Ungu, 2200);
         });
         PerbaruiBaki();
+        _ = Sistem.DaftarAplikasi();   // siapkan daftar aplikasi di latar belakang
 
         // jendela lain minta NumDeck ditampilkan (aplikasi dibuka dua kali)
         var tunggu = new Thread(() =>

@@ -349,23 +349,45 @@ internal sealed class PanelAtur : Panel
     private Control DetailAplikasi()
     {
         var k = Kolom();
-        k.Controls.Add(Tema.Tulisan("Aplikasi di menu Start:", Tema.HurufTebal));
+        var judul = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0) };
+        judul.Controls.Add(Tema.Tulisan("Aplikasi di komputer ini:", Tema.HurufTebal));
+        var pindai = Tema.TombolBaru("🔄 Pindai ulang");
+        pindai.Margin = new Padding(10, 0, 0, 0);
+        judul.Controls.Add(pindai);
+        k.Controls.Add(judul);
         var cmb = new ComboBox
         {
             Width = 440, DropDownStyle = ComboBoxStyle.DropDown, AutoCompleteMode = AutoCompleteMode.SuggestAppend,
             AutoCompleteSource = AutoCompleteSource.ListItems, BackColor = Tema.Kartu, ForeColor = Tema.Teks, FlatStyle = FlatStyle.Flat,
             Margin = new Padding(0, 4, 0, 6), DisplayMember = "Nama", MaxDropDownItems = 16,
         };
-        cmb.Items.Add("Memuat daftar aplikasi…");
-        Task.Run(() => Sistem.DaftarAplikasi()).ContinueWith(t =>
+        void Isi(bool ulang)
         {
-            if (cmb.IsDisposed || t.IsFaulted) return;
-            cmb.BeginInvoke(() =>
+            var tugas = Sistem.DaftarAplikasi(ulang);
+            if (tugas.IsCompletedSuccessfully)
             {
+                // sudah pernah dipindai: langsung tampil
                 cmb.Items.Clear();
-                foreach (var a in t.Result) cmb.Items.Add(a);
+                foreach (var a in tugas.Result) cmb.Items.Add(a);
+                return;
+            }
+            cmb.Items.Clear();
+            cmb.Items.Add("Mencari aplikasi… (hanya sekali)");
+            pindai.Enabled = false;
+            tugas.ContinueWith(t =>
+            {
+                if (cmb.IsDisposed) return;
+                cmb.BeginInvoke(() =>
+                {
+                    pindai.Enabled = true;
+                    cmb.Items.Clear();
+                    if (t.IsFaulted) cmb.Items.Add("Gagal membaca daftar — klik 🔄 Pindai ulang atau pakai Pilih file");
+                    else foreach (var a in t.Result) cmb.Items.Add(a);
+                });
             });
-        });
+        }
+        pindai.Click += (_, _) => Isi(true);
+        Isi(false);
         cmb.SelectionChangeCommitted += (_, _) =>
         {
             if (cmb.SelectedItem is Sistem.AplikasiTerpasang a)
@@ -396,7 +418,8 @@ internal sealed class PanelAtur : Panel
             }
         };
         k.Controls.Add(file);
-        k.Controls.Add(Keterangan("Ikon tombol otomatis memakai ikon asli aplikasinya."));
+        k.Controls.Add(Keterangan("Ikon tombol otomatis memakai ikon asli aplikasinya. Daftar dipindai sekali lalu disimpan; " +
+                                  "baru memasang aplikasi? klik 🔄 Pindai ulang."));
         var dipilih = Keterangan(string.IsNullOrEmpty(draf.Nilai) ? "" : "Dipilih: " + draf.Nilai);
         dipilih.Name = "dipilih";
         k.Controls.Add(dipilih);
@@ -526,7 +549,6 @@ internal sealed class PanelAtur : Panel
             ("Ganti jendela (Alt+Tab)", "Alt+Tab", 0x09, new[] { Katalog.VK_LMENU }),
             ("Lihat desktop (Win+D)", "Desktop", 0x44, new[] { Katalog.VK_LWIN }),
             ("Tutup jendela (Alt+F4)", "Tutup", 0x73, new[] { Katalog.VK_LMENU }),
-            ("Task Manager (Ctrl+Shift+Esc)", "Task Manager", 0x1B, new[] { Katalog.VK_LCONTROL, Katalog.VK_LSHIFT }),
         };
         foreach (var c in contoh)
         {

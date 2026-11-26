@@ -431,6 +431,7 @@ public sealed class Pelaksana : IDisposable
             case JenisAksi.Buka:
                 if (a.Perilaku != Jendela.Baru && !Aksi.AlamatWebPublik(a.Nilai) && Jendela.AlihAplikasi(a.Nilai, a.Perilaku)) break;
                 BukaShell(a.Nilai);
+                if (a.Perilaku != Jendela.Baru && !Aksi.AlamatWebPublik(a.Nilai)) Jendela.PelajariSetelahBuka(a.Nilai);
                 break;
             case JenisAksi.KunciPc:
                 Win32.LockWorkStation();
